@@ -22,8 +22,6 @@ function publicCharacter(id) {
     kind: c.kind,
     tagline: c.tagline || "",
     role: c.operator ? "operator" : "character",
-    // What a caller can say to be put through, e.g. "Helen of Troy".
-    askFor: (c.aka || []).slice(0, 3),
   };
 }
 

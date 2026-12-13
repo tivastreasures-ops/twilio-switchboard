@@ -87,7 +87,7 @@ Recorded calls use Twilio's two-channel recording (caller on one channel, charac
 
 Read-only JSON for a companion website, with CORS. No prompts, voices, caller data or spending.
 
-- `GET /api/characters` and `GET /api/characters/<id>`: id, name, kind, tagline, role and what to ask the operator for. Hidden characters are left out.
+- `GET /api/characters` and `GET /api/characters/<id>`: id, name, kind, tagline and role (operator or character). Hidden characters are left out.
 - `GET /api/availability`: `open`, `busy` or `closed`, who is answering right now, the current season and `LINE_PHONE_NUMBER`.
 
 Limit browsers to your site with `WEBSITE_ORIGINS`.
