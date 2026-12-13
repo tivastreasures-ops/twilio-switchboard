@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node src/server.js",
     "test": "node --test test/*.test.js",
-    "simulate": "node test/simulate.js"
+    "simulate": "node test/simulate.js",
+    "pull-production": "node scripts/pull-production.js"
   },
   "engines": {
     "node": ">=20"

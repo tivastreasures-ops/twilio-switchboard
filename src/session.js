@@ -13,12 +13,14 @@ const SPOKEN = SECRETS.spoken.map((x) => ({ ...x, re: new RegExp(x.pattern, "i")
 const fallbackFor = (id) => CAST[id]?.fallbackLine || CONTENT.defaultFallbackLine;
 
 export class CallSession {
-  constructor({ cfg, brain, line, setup, operatorId, welcomeLine, showcase, now = () => new Date() }) {
+  constructor({ cfg, brain, line, setup, operatorId, welcomeLine, showcase, recorder = null, onEnd = null, now = () => new Date() }) {
     this.cfg = cfg;
     this.brain = brain;
     this.line = line;
     this.now = now;
-    this.showcase = showcase; // function(event) or null
+    this.showcase = showcase; // function(event) or null: live transcript page
+    this.recorder = recorder; // function(event) or null: owner's production transcript
+    this.onEnd = onEnd; // function(reason) or null
     this.est = cfg.estimateSpeechMs || estimateSpeechMs; // tests can speed this up
     this.callSid = setup.callSid;
     this.from = setup.from;
@@ -71,7 +73,7 @@ export class CallSession {
     const minutes = line.allowedMinutes(this.from, this.key);
     this.timers.push(setTimeout(() => this.timeUp(), Math.max(cfg.minTimeUpMs ?? 15000, (minutes - 0.5) * 60000)));
     this.timers.push(setTimeout(() => this.hardStop(), minutes * 60000 + (cfg.hardStopGraceMs ?? 45000)));
-    this.emit({ speaker: CAST[operatorId].name, text: welcomeLine });
+    this.emit({ speaker: CAST[operatorId].name, characterId: operatorId, text: welcomeLine });
     this.armSilence(this.est(welcomeLine));
   }
 
@@ -84,7 +86,10 @@ export class CallSession {
   }
 
   emit(event) {
-    if (this.showcase) this.showcase({ callSid: this.callSid, at: Date.now(), ...event });
+    if (!this.showcase && !this.recorder) return;
+    const e = { callSid: this.callSid, at: Date.now(), ...event };
+    if (this.showcase) this.showcase(e);
+    if (this.recorder) this.recorder(e);
   }
 
   // ---------- messages from Twilio ----------
@@ -289,7 +294,7 @@ export class CallSession {
     if (spoken.trim()) {
       this.lastSpoken = spoken;
       this.speakingUntil = Date.now() + this.est(spoken);
-      this.emit({ speaker: CAST[this.active].name, text: spoken.trim() });
+      this.emit({ speaker: CAST[this.active].name, characterId: this.active, text: spoken.trim() });
     }
 
     // A reply cut off with an unfinished tool call can't be kept as is.
@@ -363,7 +368,7 @@ export class CallSession {
   say(line) {
     this.send({ type: "text", token: line, last: true });
     this.speakingUntil = Date.now() + this.est(line);
-    this.emit({ speaker: CAST[this.active].name, text: line });
+    this.emit({ speaker: CAST[this.active].name, characterId: this.active, text: line });
   }
 
   switchTo(id, reason) {
@@ -430,6 +435,7 @@ export class CallSession {
   // Say an optional last line, wait for it to play, then end the session.
   hangUp(reason, finalLine) {
     if (this.ended) return;
+    this.endReason = this.endReason || reason;
     if (this.ending && !finalLine) return;
     this.ending = true;
     this.clearSilence();
@@ -454,5 +460,6 @@ export class CallSession {
     this.abortTurn();
     this.line.callEnded(this.callSid);
     this.emit({ speaker: "Switchboard", text: "Call ended" });
+    if (this.onEnd) this.onEnd(this.endReason || "caller_hung_up");
   }
 }

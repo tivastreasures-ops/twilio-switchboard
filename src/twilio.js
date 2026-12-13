@@ -36,9 +36,18 @@ export function welcomeLine({ operatorId, returning }) {
 
 const HINTS = [...CHARACTER_IDS.map((id) => CAST[id].name), ...CONTENT.secrets.speechHints].join(",");
 
-export function connectTwiml({ wsUrl, actionUrl, operatorId, welcome, callToken }) {
+// recordingCallbackUrl is set only for the owner's production numbers: the
+// call is recorded on two channels (caller / characters) and Twilio reports
+// the finished recording to that address.
+export function connectTwiml({ wsUrl, actionUrl, operatorId, welcome, callToken, recordingCallbackUrl = null }) {
+  const record = recordingCallbackUrl
+    ? `
+  <Start>
+    <Recording name="production" channels="dual" track="both" trim="do-not-trim" recordingStatusCallback="${esc(recordingCallbackUrl)}" recordingStatusCallbackEvent="completed absent"/>
+  </Start>`
+    : "";
   return `<?xml version="1.0" encoding="UTF-8"?>
-<Response>
+<Response>${record}
   <Connect action="${esc(actionUrl)}">
     <ConversationRelay url="${esc(wsUrl)}" welcomeGreeting="${esc(welcome)}" welcomeGreetingInterruptible="any" ttsProvider="ElevenLabs" voice="${esc(CAST[operatorId].voice)}" language="en-US" interruptible="any" dtmfDetection="true" applicationReconnect="true" hints="${esc(HINTS)}">
       <Parameter name="callToken" value="${esc(callToken)}"/>
@@ -53,6 +62,7 @@ export function closedTwiml(reason) {
   const lines = {
     busy: "Olympus Switchboard. All our lines are busy with other mortals right now. Please call back in a few minutes!",
     line_closed: "Olympus Switchboard. The gods have gone to dinner and the switchboard is closed for today. Call back tomorrow!",
+    spend_stop: "Olympus Switchboard. The switchboard is resting for now. Please call back another day!",
     caller_limit: "Olympus Switchboard. You've used up today's time on the line, you legend. Call back tomorrow, there'll be new gossip!",
     error: "Olympus Switchboard. The line to Olympus is down for a moment. Please call back soon!",
   };

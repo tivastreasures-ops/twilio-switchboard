@@ -45,13 +45,40 @@ export function loadConfig() {
     memorySecret: process.env.MEMORY_SECRET || "",
     memoryRetentionDays: num("MEMORY_RETENTION_DAYS", 90),
 
-    // Spending guards
-    maxCallMinutes: num("MAX_CALL_MINUTES", 8),
-    callerDailyMinutes: num("CALLER_DAILY_MINUTES", 20),
-    lineDailyMinutes: num("LINE_DAILY_MINUTES", 120),
-    maxConcurrentCalls: num("MAX_CONCURRENT_CALLS", 3),
-    // Numbers that skip the caps (the owner's phone while building). E.164.
+    // Call limits. 0 turns a limit off. The judges' line runs with no daily
+    // caps (the rules ask for free, unrestricted access during judging); the
+    // per-call limit and the limit on calls at once stop runaway costs.
+    maxCallMinutes: num("MAX_CALL_MINUTES", 15),
+    callerDailyMinutes: num("CALLER_DAILY_MINUTES", 0),
+    lineDailyMinutes: num("LINE_DAILY_MINUTES", 0),
+    maxConcurrentCalls: num("MAX_CONCURRENT_CALLS", 10),
+    // Numbers that skip every cap (the owner's phone). E.164.
     unlimitedNumbers: list("UNLIMITED_NUMBERS"),
+
+    // Spending watch. The server estimates what each minute costs and keeps a
+    // monthly total. At SPEND_ALERT_USD it logs a warning and, if set, posts to
+    // ALERT_WEBHOOK_URL once a month. SPEND_HARD_STOP_USD (0 = off) closes the
+    // line for the rest of the month; leave it off on the judges' line.
+    costPerMinuteUsd: num("COST_PER_MINUTE_USD", 0.15),
+    spendAlertUsd: num("SPEND_ALERT_USD", 20),
+    spendHardStopUsd: num("SPEND_HARD_STOP_USD", 0),
+    alertWebhookUrl: process.env.ALERT_WEBHOOK_URL || "",
+
+    // Production recordings. Only calls FROM these numbers are recorded (audio
+    // through Twilio, plus a transcript). Every other caller is never recorded.
+    // Files are written under DATA_DIR/production on the host, never in the repo.
+    recordNumbers: list("RECORD_NUMBERS"),
+    productionDir: process.env.PRODUCTION_DIR || "",
+    downloadRecordings: bool("DOWNLOAD_RECORDINGS", true),
+
+    // Read-only /api for a companion website. Origins allowed to read it from
+    // a browser (comma list); empty = any origin. LINE_PHONE_NUMBER is the
+    // number the website should show, e.g. +18885550100. Empty = not shown.
+    websiteOrigins: list("WEBSITE_ORIGINS"),
+    linePhoneNumber: process.env.LINE_PHONE_NUMBER || "",
+
+    // Key for the owner's pages: /usage and /production. Empty = pages off.
+    adminKey: process.env.ADMIN_KEY || "",
 
     // Silence handling
     silenceNudgeSeconds: num("SILENCE_NUDGE_SECONDS", 12),
@@ -78,6 +105,12 @@ export function loadConfig() {
   }
   if (cfg.validateTwilioSignature && !cfg.twilioAuthToken && process.env.NODE_ENV === "production") {
     throw new Error("VALIDATE_TWILIO_SIGNATURE needs TWILIO_AUTH_TOKEN");
+  }
+  for (const n of [...cfg.recordNumbers, ...cfg.unlimitedNumbers]) {
+    if (!/^\+[1-9]\d{6,14}$/.test(n)) throw new Error(`${n} must be an E.164 phone number like +15551234567`);
+  }
+  if (cfg.recordNumbers.length && cfg.validateTwilioSignature && !cfg.twilioAuthToken && process.env.NODE_ENV === "production") {
+    throw new Error("RECORD_NUMBERS needs TWILIO_AUTH_TOKEN");
   }
   return cfg;
 }

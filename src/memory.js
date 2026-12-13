@@ -1,8 +1,9 @@
 // Caller memory, spending caps and the shared "Olympus news" counters.
 //
 // Privacy: phone numbers are never stored. Each caller is keyed by an HMAC of
-// their number with MEMORY_SECRET. Calls are not recorded and transcripts are
-// not saved. A caller's note list holds at most a few short notes the
+// their number with MEMORY_SECRET. Callers are not recorded and their
+// transcripts are not saved (the only exception is the owner's own production
+// numbers, see src/production.js). A caller's note list holds at most a few short notes the
 // character chose to remember (like a first name), and callers can say
 // "forget me" to delete everything.
 
@@ -128,24 +129,56 @@ export class LineState {
     return { line: day.line, caller: day.callers[key] || 0 };
   }
 
-  // Returns null if the call may go ahead, or a reason string.
+  // Returns null if the call may go ahead, or a reason string. A limit set to
+  // 0 is off.
   checkCaps(phone, key) {
     if (this.unlimited(phone)) return null;
-    if (this.active.size >= this.cfg.maxConcurrentCalls) return "busy";
+    const { maxConcurrentCalls, lineDailyMinutes, callerDailyMinutes, spendHardStopUsd } = this.cfg;
+    if (maxConcurrentCalls > 0 && this.active.size >= maxConcurrentCalls) return "busy";
+    if (spendHardStopUsd > 0 && this.monthSpend().estimatedUsd >= spendHardStopUsd) return "spend_stop";
     const used = this.minutesUsed(key);
-    if (used.line >= this.cfg.lineDailyMinutes) return "line_closed";
-    if (used.caller >= this.cfg.callerDailyMinutes) return "caller_limit";
+    if (lineDailyMinutes > 0 && used.line >= lineDailyMinutes) return "line_closed";
+    if (callerDailyMinutes > 0 && used.caller >= callerDailyMinutes) return "caller_limit";
     return null;
   }
 
   // Minutes this call may run, given today's caps.
   allowedMinutes(phone, key) {
-    if (this.unlimited(phone)) return this.cfg.maxCallMinutes;
+    const max = this.cfg.maxCallMinutes > 0 ? this.cfg.maxCallMinutes : 60;
+    if (this.unlimited(phone)) return max;
     const used = this.minutesUsed(key);
-    return Math.max(
-      Math.min(1, this.cfg.maxCallMinutes),
-      Math.min(this.cfg.maxCallMinutes, this.cfg.lineDailyMinutes - used.line, this.cfg.callerDailyMinutes - used.caller),
-    );
+    const left = [max];
+    if (this.cfg.lineDailyMinutes > 0) left.push(this.cfg.lineDailyMinutes - used.line);
+    if (this.cfg.callerDailyMinutes > 0) left.push(this.cfg.callerDailyMinutes - used.caller);
+    return Math.max(Math.min(1, max), Math.min(...left));
+  }
+
+  // ---------- monthly spending watch ----------
+
+  monthKey() {
+    return dayKey(this.now(), this.cfg.timeZone).slice(0, 7);
+  }
+
+  monthSpend(month = this.monthKey()) {
+    const m = (this.usage.data.months || {})[month] || { minutes: 0, calls: 0 };
+    return { month, minutes: m.minutes, calls: m.calls, estimatedUsd: round(m.minutes * this.cfg.costPerMinuteUsd), alerted: Boolean(m.alerted) };
+  }
+
+  // Adds a finished call to this month's total. Returns the month's numbers
+  // and whether this call just crossed the alert level.
+  addToMonth(minutes) {
+    const months = (this.usage.data.months ||= {});
+    const m = (months[this.monthKey()] ||= { minutes: 0, calls: 0 });
+    m.minutes = round(m.minutes + minutes);
+    m.calls += 1;
+    const spend = this.monthSpend();
+    let crossed = false;
+    if (this.cfg.spendAlertUsd > 0 && spend.estimatedUsd >= this.cfg.spendAlertUsd && !m.alerted) {
+      m.alerted = true;
+      crossed = true;
+    }
+    this.usage.save();
+    return { ...spend, crossed };
   }
 
   callStarted(callSid, key) {
@@ -161,7 +194,8 @@ export class LineState {
     const day = (this.usage.data.days[today] ||= { line: 0, callers: {} });
     day.line = round(day.line + minutes);
     day.callers[a.key] = round((day.callers[a.key] || 0) + minutes);
-    this.usage.save();
+    const spend = this.addToMonth(minutes);
+    if (spend.crossed && this.onSpendAlert) this.onSpendAlert(spend);
     return minutes;
   }
 

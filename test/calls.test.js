@@ -127,9 +127,22 @@ test("caps: busy when lines are full, closed when today's time is used, owner's 
   assert.match((await owner.ring()).text, /<ConversationRelay/);
   first.hangup();
 
-  const app2 = await startApp({ callerDailyMinutes: 0 });
+  // A daily caller limit (off on the judges' line) ends the day for that caller.
+  const app2 = await startApp({ callerDailyMinutes: 0.005 });
   t.after(() => app2.close());
-  assert.match((await new FakeCall(app2).ring()).text, /used up today's time/);
+  const c1 = new FakeCall(app2, "+15550000003");
+  await c1.ring();
+  await c1.connect();
+  await c1.say("hello");
+  await new Promise((r) => setTimeout(r, 700));
+  await postSigned(app2, "/action", { CallSid: c1.callSid });
+  c1.hangup();
+  assert.match((await new FakeCall(app2, "+15550000003").ring()).text, /used up today's time/);
+
+  // With every daily cap at 0 (the judges' default) the line stays open.
+  const app3 = await startApp({ callerDailyMinutes: 0, lineDailyMinutes: 0 });
+  t.after(() => app3.close());
+  assert.match((await new FakeCall(app3).ring()).text, /<ConversationRelay/);
 });
 
 test("security: a bad webhook signature gets 403, a relay connection without our token is dropped", async (t) => {

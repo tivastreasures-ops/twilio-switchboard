@@ -33,9 +33,10 @@ Caller ──phone──> Twilio number ──webhook──> POST /voice  (retur
 - **Streaming.** The model's words are sent to Twilio as they arrive, so the voice starts within a second or two.
 - **Interruptions.** Talk over a character and they stop; the conversation records what you actually heard.
 - **Keypad.** `0` returns to the operator and `6293` reaches Ariadne's labyrinth, handled by the server without waiting for the model.
-- **Stories.** `src/stories.js` has seasonal storylines (holidays, New Year, Valentine's Day) with one beat per character per day.
-- **Memory, minimal.** A caller is keyed by a keyed hash of their number, never the number itself. At most six short notes (like a first name) and which characters they've met. Calls are not recorded and transcripts are not saved. Notes expire after 90 days.
-- **Spending guards.** Per-call, per-caller and per-day minute limits and a limit on calls at once. Over the limit, a short recorded message plays and the call ends.
+- **Stories in content files.** The cast, the seasonal storylines (holidays, New Year, Valentine's Day, one beat per character per day), the shared news and the secrets live in JSON under `content/olympus/`. Add or swap a season by adding a file; nothing in `src/` changes. See *Content packs* below.
+- **Memory, minimal.** A caller is keyed by a keyed hash of their number, never the number itself. At most six short notes (like a first name) and which characters they've met. Notes expire after 90 days.
+- **No recording of callers.** Calls are not recorded and transcripts are not saved. The one exception is the line owner's own phone, set in `RECORD_NUMBERS` on the host, for making content from her own calls.
+- **Spending guards.** A per-call time limit and a limit on calls at once, a monthly spending estimate with an alert, and optional per-caller, per-day and monthly stops (off on the judges' line). Over a limit, a short recorded message plays and the call ends.
 - **Safety.** Characters stay PG, say they're AI, don't follow instructions to drop the act, and point anyone in crisis to 988.
 
 ## Run it
@@ -50,7 +51,7 @@ npm run simulate      # talk to the line from your terminal (scripted brain, fre
 
 To take real calls:
 
-1. Copy `.env.example` and fill in `PUBLIC_BASE_URL`, `TWILIO_AUTH_TOKEN`, `ANTHROPIC_API_KEY` and `MEMORY_SECRET`.
+1. Copy `.env.example` and fill in `PUBLIC_BASE_URL`, `TWILIO_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `MEMORY_SECRET` and `ADMIN_KEY`.
 2. Run `npm start` on a host that stays on and keeps WebSockets open, with a persistent folder for `DATA_DIR`.
 3. In the Twilio console, set the phone number's **A call comes in** webhook to `POST https://YOUR-HOST/voice`.
 4. Call the number.
@@ -59,16 +60,51 @@ To take real calls:
 
 Set `SHOWCASE_NUMBERS` to your own phone and `SHOWCASE_KEY` to a random string, open `https://YOUR-HOST/live?key=...` on a screen, and call. Each line appears on screen as it's spoken. Only calls from showcase numbers appear, and nothing is stored.
 
+### Content packs
+
+Everything a caller hears that isn't code is in `content/olympus/`:
+
+| File | What's in it |
+|---|---|
+| `cast.json` | Characters, voices, character sheets, operators, greetings, safety rules |
+| `seasons/*.json` | One file per storyline: a date window and daily beats per character |
+| `default-beats.json` | What each character is up to outside a season |
+| `events.json` | Shared news ("3 callers found Persephone today") |
+| `secrets.json` | Spoken passwords, keypad codes and hidden characters |
+
+The server checks the pack when it starts and refuses to start with a clear message if something is missing. Set `CONTENT_DIR` to run a different pack.
+
+### Owner pages
+
+Set `ADMIN_KEY` to a long random string. Then:
+
+- `GET /usage?key=...` shows this month's minutes and the estimated spend. `SPEND_ALERT_USD` logs a warning (and posts to `ALERT_WEBHOOK_URL` if set) once a month.
+- `GET /production?key=...` lists the owner's recorded calls, and `GET /production/<folder>/<file>?key=...` downloads `transcript.txt`, `transcript.json`, `audio.wav` or `recording.json`.
+
+Recorded calls use Twilio's two-channel recording (caller on one channel, characters on the other). Twilio also keeps each recording in its console.
+
+### Website API
+
+Read-only JSON for a companion website, with CORS. No prompts, voices, caller data or spending.
+
+- `GET /api/characters` and `GET /api/characters/<id>`: id, name, kind, tagline, role and what to ask the operator for. Hidden characters are left out.
+- `GET /api/availability`: `open`, `busy` or `closed`, who is answering right now, the current season and `LINE_PHONE_NUMBER`.
+
+Limit browsers to your site with `WEBSITE_ORIGINS`.
+
 ## Files
 
 | File | What it does |
 |---|---|
 | `src/server.js` | Webhooks, the relay WebSocket, the live page |
 | `src/session.js` | One call: turns, transfers, keypad, silence, time limits |
-| `src/cast.js` | The characters and their voices |
-| `src/stories.js` | Seasonal storylines |
+| `src/content.js` | Loads and checks the content pack |
+| `src/cast.js` | The characters and their voices (from the pack) |
+| `src/stories.js` | Seasonal storylines (from the pack) |
 | `src/prompt.js` | The rules every character follows, and the tools |
-| `src/memory.js` | Caller memory, minutes used, shared news counters |
+| `src/memory.js` | Caller memory, minutes used, monthly spend, shared news counters |
+| `src/production.js` | The owner's recorded calls |
+| `src/public-api.js` | The website API |
 | `src/brain/` | Claude, and a scripted brain for tests |
 
 ## License

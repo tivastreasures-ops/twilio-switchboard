@@ -5,9 +5,14 @@
 //   WS   /relay          Conversation Relay's WebSocket for the live call.
 //   POST /action         Called when the Conversation Relay session ends.
 //   GET  /sounds/...     The transfer sound.
+//   POST /recording-status  Twilio reports a finished production recording.
 //   GET  /live           Optional live transcript page for filming the demo.
+//   GET  /api/...        Read-only line info for a companion website (see the README).
+//   GET  /usage          Owner: this month's minutes and estimated spend (ADMIN_KEY).
+//   GET  /production     Owner: recorded production calls and their files (ADMIN_KEY).
 //   GET  /health         For the host's health check.
 
+import fs from "node:fs";
 import http from "node:http";
 import crypto from "node:crypto";
 import { WebSocketServer } from "ws";
@@ -19,6 +24,8 @@ import { dayOperator, operatorFor } from "./cast.js";
 import { closedTwiml, connectTwiml, hangupTwiml, validSignature, welcomeLine } from "./twilio.js";
 import { transferWav } from "./sounds.js";
 import { livePage } from "./live.js";
+import { ProductionRecorder } from "./production.js";
+import { publicApi } from "./public-api.js";
 
 export async function createServer(overrides = {}) {
   const cfg = { ...loadConfig(), ...overrides };
@@ -26,6 +33,18 @@ export async function createServer(overrides = {}) {
   const line = overrides.lineState || new LineState(cfg, overrides.now);
   const now = overrides.now || (() => new Date());
   const wav = transferWav();
+  const production = overrides.production || new ProductionRecorder(cfg);
+  const api = publicApi({ cfg, line, now });
+
+  line.onSpendAlert = (spend) => {
+    const msg = `Spending alert: about $${spend.estimatedUsd.toFixed(2)} estimated for ${spend.month} (${spend.minutes} minutes, ${spend.calls} calls), over the $${cfg.spendAlertUsd} alert level.`;
+    console.warn(msg);
+    if (cfg.alertWebhookUrl) {
+      fetch(cfg.alertWebhookUrl, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: msg, ...spend }) }).catch((err) =>
+        console.error("spend alert webhook failed:", err.message),
+      );
+    }
+  };
 
   const tokens = new Map(); // callSid -> { token, from, operatorId, welcome, exp }
   const sessions = new Map(); // callSid -> CallSession
@@ -69,6 +88,12 @@ export async function createServer(overrides = {}) {
     return params;
   }
 
+  const isAdmin = (url) => Boolean(cfg.adminKey) && url.searchParams.get("key") === cfg.adminKey;
+
+  function sendJson(res, data, status = 200, headers = {}) {
+    res.writeHead(status, { "Content-Type": "application/json", ...headers }).end(JSON.stringify(data));
+  }
+
   function sendXml(res, xml) {
     res.writeHead(200, { "Content-Type": "text/xml" }).end(xml);
   }
@@ -95,10 +120,14 @@ export async function createServer(overrides = {}) {
         const returning = Boolean(line.recall(key));
         const welcome = welcomeLine({ operatorId, returning });
         const token = crypto.randomBytes(16).toString("hex");
-        tokens.set(callSid, { token, from, operatorId, welcome, exp: Date.now() + 60000 });
+        const record = production.shouldRecord(from);
+        tokens.set(callSid, { token, from, operatorId, welcome, record, exp: Date.now() + 60000 });
         const base = cfg.publicBaseUrl || `http://${req.headers.host}`;
         const wsUrl = base.replace(/^http/, "ws") + "/relay";
-        return sendXml(res, connectTwiml({ wsUrl, actionUrl: `${base}/action`, operatorId, welcome, callToken: token }));
+        return sendXml(
+          res,
+          connectTwiml({ wsUrl, actionUrl: `${base}/action`, operatorId, welcome, callToken: token, recordingCallbackUrl: record ? `${base}/recording-status` : null }),
+        );
       }
       if (req.method === "POST" && url.pathname === "/action") {
         const p = await twilioParams(req, res);
@@ -109,6 +138,38 @@ export async function createServer(overrides = {}) {
           sessions.delete(p.CallSid);
         }
         return sendXml(res, hangupTwiml);
+      }
+      if (req.method === "POST" && url.pathname === "/recording-status") {
+        const p = await twilioParams(req, res);
+        if (!p) return;
+        res.writeHead(204).end();
+        await production.recordingStatus(p);
+        return;
+      }
+      if (url.pathname.startsWith("/api/")) {
+        return api(req, res, url);
+      }
+      if (req.method === "GET" && url.pathname === "/usage") {
+        if (!isAdmin(url)) return res.writeHead(404).end("not found");
+        const spend = line.monthSpend();
+        return sendJson(res, {
+          ...spend,
+          note: "Estimated from call minutes at COST_PER_MINUTE_USD. Twilio's console and the Claude Console show the real charges.",
+          costPerMinuteUsd: cfg.costPerMinuteUsd,
+          alertAtUsd: cfg.spendAlertUsd,
+          hardStopAtUsd: cfg.spendHardStopUsd || null,
+          callsNow: line.active.size,
+        });
+      }
+      if (req.method === "GET" && (url.pathname === "/production" || url.pathname.startsWith("/production/"))) {
+        if (!isAdmin(url)) return res.writeHead(404).end("not found");
+        if (url.pathname === "/production") return sendJson(res, { calls: production.list() });
+        const [, , folder, file] = url.pathname.split("/");
+        const p = production.filePath(folder, file);
+        if (!p) return res.writeHead(404).end("not found");
+        const type = file.endsWith(".wav") ? "audio/wav" : file.endsWith(".json") ? "application/json" : "text/plain; charset=utf-8";
+        res.writeHead(200, { "Content-Type": type, "Content-Disposition": `attachment; filename="${folder}_${file}"` });
+        return fs.createReadStream(p).pipe(res);
       }
       if (req.method === "GET" && (url.pathname === "/live" || url.pathname === "/live/events")) {
         if (!cfg.showcaseKey || url.searchParams.get("key") !== cfg.showcaseKey) return res.writeHead(404).end("not found");
@@ -157,6 +218,8 @@ export async function createServer(overrides = {}) {
         }
         tokens.delete(msg.callSid);
         line.callStarted(msg.callSid, line.callerKey(t.from));
+        const callSid = msg.callSid;
+        const recorded = t.record && production.start(callSid, { startedAt: now(), operatorId: t.operatorId });
         session = new CallSession({
           cfg,
           brain,
@@ -166,6 +229,8 @@ export async function createServer(overrides = {}) {
           operatorId: t.operatorId,
           welcomeLine: t.welcome,
           showcase: showcaseFor(t.from),
+          recorder: recorded ? (e) => production.line(callSid, e) : null,
+          onEnd: recorded ? (reason) => production.finish(callSid, { reason }) : null,
         });
         session.attach(ws);
         sessions.set(msg.callSid, session);
@@ -199,6 +264,7 @@ export async function createServer(overrides = {}) {
     server,
     line,
     sessions,
+    production,
     listen: (port = cfg.port) => new Promise((r) => server.listen(port, () => r(server.address().port))),
     close: async () => {
       clearInterval(sweeper);
