@@ -1,0 +1,83 @@
+// All settings come from environment variables. See .env.example.
+
+function num(name, fallback) {
+  const v = process.env[name];
+  if (v === undefined || v === "") return fallback;
+  const n = Number(v);
+  if (!Number.isFinite(n)) throw new Error(`${name} must be a number`);
+  return n;
+}
+
+function bool(name, fallback) {
+  const v = process.env[name];
+  if (v === undefined || v === "") return fallback;
+  return ["1", "true", "yes", "on"].includes(v.toLowerCase());
+}
+
+function list(name) {
+  return (process.env[name] || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function loadConfig() {
+  const brain = process.env.BRAIN || (process.env.ANTHROPIC_API_KEY ? "anthropic" : "mock");
+  const cfg = {
+    port: num("PORT", 8080),
+    // Public https address of this server, e.g. https://olympus.example.com
+    publicBaseUrl: (process.env.PUBLIC_BASE_URL || "").replace(/\/$/, ""),
+    timeZone: process.env.LINE_TIME_ZONE || "America/Los_Angeles",
+    dataDir: process.env.DATA_DIR || "./data",
+
+    // Twilio
+    twilioAuthToken: process.env.TWILIO_AUTH_TOKEN || "",
+    validateTwilioSignature: bool("VALIDATE_TWILIO_SIGNATURE", true),
+
+    // AI brain
+    brain, // "anthropic" or "mock"
+    llmModel: process.env.LLM_MODEL || "claude-opus-5-5",
+    llmEffort: process.env.LLM_EFFORT || "low",
+    llmFirstTokenTimeoutMs: num("LLM_FIRST_TOKEN_TIMEOUT_MS", 8000),
+
+    // Caller memory. The secret scrambles phone numbers before they are stored.
+    memoryEnabled: bool("CALLER_MEMORY", true),
+    memorySecret: process.env.MEMORY_SECRET || "",
+    memoryRetentionDays: num("MEMORY_RETENTION_DAYS", 90),
+
+    // Spending guards
+    maxCallMinutes: num("MAX_CALL_MINUTES", 8),
+    callerDailyMinutes: num("CALLER_DAILY_MINUTES", 20),
+    lineDailyMinutes: num("LINE_DAILY_MINUTES", 120),
+    maxConcurrentCalls: num("MAX_CONCURRENT_CALLS", 3),
+    // Numbers that skip the caps (the owner's phone while building). E.164.
+    unlimitedNumbers: list("UNLIMITED_NUMBERS"),
+
+    // Silence handling
+    silenceNudgeSeconds: num("SILENCE_NUDGE_SECONDS", 12),
+    silenceHangupSeconds: num("SILENCE_HANGUP_SECONDS", 10),
+
+    // Live on-screen transcript for filming the demo video. Only calls from
+    // these numbers are shown, nothing is saved to disk. Empty = off.
+    showcaseNumbers: list("SHOWCASE_NUMBERS"),
+    showcaseKey: process.env.SHOWCASE_KEY || "",
+
+    transferSound: bool("TRANSFER_SOUND", true),
+    // ElevenLabs audio tags like [laughs]. Off unless tested on a real call,
+    // because an unsupported tag would be read aloud.
+    allowAudioTags: bool("ALLOW_AUDIO_TAGS", false),
+    nightOperator: bool("NIGHT_OPERATOR", true),
+  };
+
+  if (cfg.brain === "anthropic" && !process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
+    throw new Error("BRAIN=anthropic needs ANTHROPIC_API_KEY");
+  }
+  if (cfg.memoryEnabled && !cfg.memorySecret) {
+    if (process.env.NODE_ENV === "production") throw new Error("CALLER_MEMORY needs MEMORY_SECRET");
+    cfg.memorySecret = "dev-only-secret";
+  }
+  if (cfg.validateTwilioSignature && !cfg.twilioAuthToken && process.env.NODE_ENV === "production") {
+    throw new Error("VALIDATE_TWILIO_SIGNATURE needs TWILIO_AUTH_TOKEN");
+  }
+  return cfg;
+}

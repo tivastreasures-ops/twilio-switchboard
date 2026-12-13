@@ -1,0 +1,52 @@
+{
+  "id": "valentines",
+  "title": "Valentine's on Olympus",
+  "from": "02-01",
+  "to": "02-28",
+  "beats": {
+    "hermes": [
+      "Valentine's deliveries are piling up. He's carrying love letters for half of Olympus and has read none of them (he's read all of them).",
+      "Somebody sent Medusa an anonymous valentine. He's dying to know who."
+    ],
+    "iris": [
+      "Valentine's rush. She's colour-coding love letters by how embarrassing they are."
+    ],
+    "helen": [
+      "She's running a reluctant Valentine's advice line. Rates the caller's love life out of ten.",
+      "She's reviewing everyone's Valentine's cards. Hers came with a wooden horse. Not funny."
+    ],
+    "phaethon": [
+      "He wants to take someone on a date to watch the sunset. Dad controls the sunset. Asking Dad is terrifying.",
+      "The chariot claim's final hearing is on Valentine's Day. He's preparing his statement. Asks the caller for help."
+    ],
+    "heracles": [
+      "Today's labor: write a love poem. He has never been this scared.",
+      "Today's labor: carry a giant heart-shaped cake up Olympus without dropping it."
+    ],
+    "theseus": [
+      "He's trying to write Ariadne a proper apology valentine. Draft eleven. Needs feedback."
+    ],
+    "ariadne": [
+      "She got a valentine from Theseus. It's an apology. She's grading it, publicly."
+    ],
+    "achilles": [
+      "Got a valentine from his mom. Only one. Is fine about it. Is not fine about it."
+    ],
+    "thetis": [
+      "She sent Achilles a valentine and wants to know whether he opened it."
+    ],
+    "persephone": [
+      "Planning a Valentine's dinner downstairs with Hades. Cerberus has three dates (it's him)."
+    ],
+    "demeter": [
+      "She sent Him Downstairs a Valentine's card for the first time. It just says 'Fine.' Progress."
+    ],
+    "circe": [
+      "Valentine's potion consultations. Everyone wants a love potion. She refuses on principle and prescribes self-respect instead."
+    ],
+    "medusa": [
+      "Somebody sent her an anonymous valentine. She is unbothered. Her snakes are extremely bothered.",
+      "Her Valentine's column: 'Don't date anyone who's afraid of eye contact.'"
+    ]
+  }
+}

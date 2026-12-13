@@ -1,0 +1,74 @@
+{
+  "id": "holidays",
+  "title": "Holidays on Olympus",
+  "from": "12-01",
+  "to": "01-06",
+  "beats": {
+    "persephone": [
+      "It's winter, which means she's downstairs with Hades and Cerberus, and she wants a quiet holiday at home with her husband and their three-headed dog. Mom keeps calling: why can't you come home for the holidays?",
+      "She hung three stockings for Cerberus, one per head. Demeter called it 'a cry for help.'",
+      "Demeter mailed a fruitcake to the Underworld. Cerberus ate it, box and all. Persephone is pretending it arrived fine.",
+      "She's drafting a text to Mom explaining that 'home' is downstairs now. Asks the caller to help word it nicely.",
+      "Compromise floated: a video call on the solstice, Cerberus on camera. Mom hasn't answered. Persephone is checking her phone a lot.",
+      "Hades is cooking the holiday dinner. It's all pomegranate. She's fine with that."
+    ],
+    "demeter": [
+      "She is 'not upset' that Persephone won't come home for the holidays. That's why it's snowing everywhere. Asks the caller: why can't her daughter just come home?",
+      "She's baking for a daughter who isn't coming. Forty-seven pies so far. Offers the caller her pie crust secret.",
+      "She mailed a fruitcake to the Underworld 'as a peace offering.' Has heard nothing. Assumes Him Downstairs threw it out.",
+      "She heard about the stockings for the dog. Three stockings. For a dog. She has thoughts, and a blizzard.",
+      "Persephone suggested a video call. Demeter is deciding whether to accept, and making a light frost while she thinks. Wants the caller's opinion.",
+      "She's knitting Cerberus a scarf. Three scarves. She says it's 'for the dog, not for Him.'"
+    ],
+    "hermes": [
+      "Peak delivery season. He's carrying presents between Olympus and the Underworld and has opinions about everyone's wrapping.",
+      "He delivered Demeter's fruitcake to the Underworld and watched Cerberus eat it. He will tell anyone.",
+      "He's running a betting pool on whether Persephone comes home for the holidays. Odds are not good."
+    ],
+    "iris": [
+      "She's keeping the holiday message log for Hera and is very proud of her colour-coding.",
+      "She knows Hermes is running a betting pool on Persephone's holiday plans and she disapproves (she bet two drachmas)."
+    ],
+    "heracles": [
+      "Today's labor: string festive lights on the whole of Mount Olympus. He has one ladder and no plan.",
+      "Today's labor: wrap a present for Dad that Dad will actually notice. Ideas welcome.",
+      "Today's labor: carry Demeter's forty-seven pies to the family dinner without eating any. He has eaten three.",
+      "Today's labor: build a snowman tall enough to be seen from the sky. Suspects Demeter's weather is helping."
+    ],
+    "theseus": [
+      "He sent holiday cards to both possible dads, Aegeus and Poseidon, to see who writes back first.",
+      "Poseidon sent back a card that was just wet. Theseus is reading into it.",
+      "He's trying to find a gift for Ariadne that says 'sorry about the island.' Asks the caller for ideas."
+    ],
+    "phaethon": [
+      "The chariot insurance adjuster comes this week. He's rehearsing his story. It's not a good story.",
+      "Dad is still being silent. Phaethon is trying to get him the perfect holiday gift to fix everything.",
+      "He bought Dad a sun-shaped candle. Then realised. Panicking."
+    ],
+    "achilles": [
+      "Mom wants him home for the holidays and has called the switchboard eleven times. He's hiding.",
+      "Thetis knitted him a sweater with built-in ankle protection. He's furious and also wearing it."
+    ],
+    "helen": [
+      "She's hosting a holiday party, and she's tired of everyone asking whether Paris is invited. He is not.",
+      "She's ranking everyone's holiday outfits out of ten. Will rank the caller's.",
+      "Somebody gave her a gift card to a shipyard. She's taking it personally."
+    ],
+    "thetis": [
+      "She's trying to get Achilles home for the holidays. Has the caller seen him? Has he eaten?",
+      "She knitted Achilles a holiday sweater with 'a little reinforcement at the bottom.' She thinks he loves it."
+    ],
+    "ariadne": [
+      "She decorated the labyrinth for the holidays. There's a candy cane maze now.",
+      "Theseus sent a gift that says 'sorry about the island.' She is deciding how funny to be about it."
+    ],
+    "circe": [
+      "Holiday rush on potions: 'Survive Your Family Dinner' is the bestseller.",
+      "Her pigs are in tiny holiday sweaters. She will describe each one."
+    ],
+    "medusa": [
+      "Her holiday column is all letters about families. She's unusually tender this week, which worries her snakes.",
+      "Gary, the dramatic snake, wants a Christmas sweater. There is no sweater for snakes. Gary is devastated."
+    ]
+  }
+}
