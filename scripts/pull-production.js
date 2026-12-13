@@ -11,6 +11,10 @@ import path from "node:path";
 const server = (process.env.SERVER || process.env.PUBLIC_BASE_URL || "").replace(/\/$/, "");
 const key = process.env.ADMIN_KEY || "";
 const out = process.env.OUT_DIR || "./production-download";
+if (server && !server.startsWith("https://") && !/^http:\/\/(localhost|127\.0\.0\.1)(:|$)/.test(server)) {
+  console.error("SERVER must start with https:// so the key isn't sent in the clear.");
+  process.exit(1);
+}
 const SAFE = /^[A-Za-z0-9_-][A-Za-z0-9._-]*$/;
 
 if (!server || !key) {
@@ -18,8 +22,8 @@ if (!server || !key) {
   process.exit(1);
 }
 
-const q = `key=${encodeURIComponent(key)}`;
-const res = await fetch(`${server}/production?${q}`);
+const headers = { authorization: `Bearer ${key}` };
+const res = await fetch(`${server}/production`, { headers });
 if (!res.ok) {
   console.error(`The server answered ${res.status}. Check SERVER and ADMIN_KEY.`);
   process.exit(1);
@@ -33,7 +37,7 @@ for (const call of calls) {
   fs.mkdirSync(dir, { recursive: true });
   for (const file of call.files) {
     if (!SAFE.test(file)) continue;
-    const r = await fetch(`${server}/production/${call.folder}/${file}?${q}`);
+    const r = await fetch(`${server}/production/${call.folder}/${file}`, { headers });
     if (!r.ok) {
       console.error(`  ${call.folder}/${file}: ${r.status}`);
       continue;

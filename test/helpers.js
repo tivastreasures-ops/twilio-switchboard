@@ -57,8 +57,13 @@ export class FakeCall {
   }
 
   // Ring the line. Returns the TwiML Twilio would get.
-  async ring() {
-    const r = await postSigned(this.app, "/voice", { CallSid: this.callSid, From: this.from, To: "+15550001111", AccountSid: "ACtest" });
+  // Rings the line. If the robocall gate answers, presses a key (unless
+  // pressKey is false) and returns what the line does next.
+  async ring({ pressKey = true } = {}) {
+    const params = { CallSid: this.callSid, From: this.from, To: "+15550001111", AccountSid: "ACtest" };
+    let r = await postSigned(this.app, "/voice", params);
+    this.gate = /<Gather/.test(r.text) ? r.text : null;
+    if (this.gate) r = await postSigned(this.app, "/voice/gate", pressKey ? { ...params, Digits: "1" } : params);
     this.twiml = r.text;
     return r;
   }

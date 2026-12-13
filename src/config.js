@@ -53,6 +53,11 @@ export function loadConfig() {
     callerDailyMinutes: num("CALLER_DAILY_MINUTES", 0),
     lineDailyMinutes: num("LINE_DAILY_MINUTES", 0),
     maxConcurrentCalls: num("MAX_CONCURRENT_CALLS", 3),
+    // Robocall gate: callers press any key before the AI answers. No key within
+    // GATE_TIMEOUT_SECONDS and the call hangs up. UNLIMITED_NUMBERS and
+    // RECORD_NUMBERS skip it.
+    keypressGate: bool("CALLER_KEYPRESS_GATE", true),
+    gateTimeoutSeconds: num("GATE_TIMEOUT_SECONDS", 8),
     // Numbers that skip every cap (the owner's phone). E.164.
     unlimitedNumbers: list("UNLIMITED_NUMBERS"),
 
@@ -66,6 +71,12 @@ export function loadConfig() {
     spendAlertUsd: num("SPEND_ALERT_USD", 15),
     spendHardStopUsd: num("SPEND_HARD_STOP_USD", 20),
     alertWebhookUrl: process.env.ALERT_WEBHOOK_URL || "",
+    // Secret for the Twilio usage trigger callback address, as a second way to
+    // prove a request came from the owner's Twilio account (see server.js).
+    usageTriggerToken: process.env.USAGE_TRIGGER_TOKEN || "",
+    // The owner's own calls are tracked apart and, by default, don't use up
+    // the cap (so production calls can't close the line to the judges).
+    ownerCountsTowardCap: bool("OWNER_COUNTS_TOWARD_CAP", false),
 
     // Production recordings. Only calls FROM these numbers are recorded (audio
     // through Twilio, plus a transcript). Every other caller is never recorded.

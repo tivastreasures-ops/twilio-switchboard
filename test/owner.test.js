@@ -103,7 +103,10 @@ test("owner pages: /usage and /production need ADMIN_KEY and never serve files o
   assert.equal((await get(app, "/production")).status, 404);
   assert.equal((await get(app, "/usage?key=wrong")).status, 404);
   const usage = await (await get(app, "/usage?key=k3y")).json();
-  assert.equal(usage.calls, 1);
+  assert.equal(usage.ownerCalls, 1, "the owner's call is tracked apart");
+  assert.equal(usage.calls, 0, "and doesn't use up the cap");
+  assert.equal((await get(app, "/usage", { authorization: "Bearer k3y" })).status, 200);
+  assert.equal((await get(app, "/usage", { authorization: "Bearer nope" })).status, 404);
   assert.equal(usage.costPerMinuteUsd, 0.15);
   const list = await (await get(app, "/production?key=k3y")).json();
   assert.equal(list.calls.length, 1);
@@ -158,6 +161,63 @@ test("spending cap: calls in progress hold their time, so the line closes before
   assert.match((await new FakeCall(app, "+15550000023").ring()).text, /<ConversationRelay/);
 });
 
+test("spending cap: a call that ends early gives its held minutes back", async (t) => {
+  const app = await startApp({ costPerMinuteUsd: 1, spendHardStopUsd: 10, maxCallMinutes: 5 });
+  t.after(() => app.close());
+  const before = app.line.budgetMinutes();
+  const a = new FakeCall(app, "+15550000041");
+  await a.ring();
+  await a.connect();
+  await a.say("hello");
+  assert.ok(app.line.budgetMinutes() <= before - 5, "a 5-minute call holds 5 minutes plus goodbye time");
+  await postSigned(app, "/action", { CallSid: a.callSid });
+  a.hangup();
+  assert.equal(app.line.active.size, 0);
+  assert.ok(before - app.line.budgetMinutes() < 0.1, "only the seconds actually used stay counted");
+});
+
+test("owner's calls: tracked apart, skip the cap and the robocall gate, and don't use the cap up", async (t) => {
+  const app = await startApp({ costPerMinuteUsd: 1, spendHardStopUsd: 3, maxCallMinutes: 1, recordNumbers: [OWNER] });
+  t.after(() => app.close());
+  const owner = new FakeCall(app, OWNER);
+  await owner.ring();
+  assert.equal(owner.gate, null, "no keypress gate for the owner");
+  await owner.connect();
+  await owner.say("hello");
+  const before = app.line.budgetMinutes();
+  assert.equal(before, 3, "the owner's live call holds nothing against the cap");
+  await postSigned(app, "/action", { CallSid: owner.callSid });
+  owner.hangup();
+  const spend = app.line.monthSpend();
+  assert.equal(spend.ownerCalls, 1);
+  assert.equal(spend.calls, 0);
+  // With OWNER_COUNTS_TOWARD_CAP on, the same call would count.
+  app.cfg.ownerCountsTowardCap = true;
+  assert.equal(app.line.monthSpend().calls, 1);
+});
+
+test("robocall gate: no keypress, no AI; a keypress connects", async (t) => {
+  const app = await startApp();
+  t.after(() => app.close());
+  const robot = new FakeCall(app, "+15550000051");
+  await robot.ring({ pressKey: false });
+  assert.match(robot.gate, /<Gather input="dtmf" numDigits="1" timeout="8" action="http:\/\/127\.0\.0\.1:\d+\/voice\/gate"/);
+  assert.match(robot.gate, /press any key[\s\S]*<\/Gather>[\s\S]*<Hangup\/>/);
+  assert.doesNotMatch(robot.gate, /ConversationRelay/);
+  assert.doesNotMatch(robot.twiml, /ConversationRelay/);
+  assert.match(robot.twiml, /<Hangup\/>/);
+  const person = new FakeCall(app, "+15550000052");
+  await person.ring();
+  assert.ok(person.gate);
+  assert.match(person.twiml, /<ConversationRelay/);
+  const off = await startApp({ keypressGate: false });
+  t.after(() => off.close());
+  const direct = new FakeCall(off, "+15550000053");
+  await direct.ring();
+  assert.equal(direct.gate, null);
+  assert.match(direct.twiml, /<ConversationRelay/);
+});
+
 test("spending cap: a call is cut short to fit what's left under the cap", async (t) => {
   // $1 a minute, $2.35 cap: 2.35 minutes minus 0.75 to say goodbye = 1.6.
   const app = await startApp({ costPerMinuteUsd: 1, spendHardStopUsd: 2.35, maxCallMinutes: 15 });
@@ -175,6 +235,8 @@ test("spending cap: a Twilio usage trigger closes the line until the owner reope
   const app = await startApp({ adminKey: "k3y", unlimitedNumbers: [OWNER] });
   t.after(() => app.close());
   assert.equal((await postSigned(app, "/usage-trigger", { UsageCategory: "totalprice" }, { badSignature: true })).status, 403);
+  const forged = await fetch(app.cfg.publicBaseUrl + "/usage-trigger?token=guess", { method: "POST", body: "UsageCategory=totalprice" });
+  assert.equal(forged.status, 403);
   const r = await postSigned(app, "/usage-trigger", { AccountSid: "ACtest", UsageCategory: "totalprice", TriggerValue: "20", CurrentValue: "20.31" });
   assert.equal(r.status, 204);
   assert.match((await new FakeCall(app).ring()).text, /closed for now/);

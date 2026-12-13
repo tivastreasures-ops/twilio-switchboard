@@ -1,7 +1,8 @@
 // Olympus Switchboard: the web server Twilio talks to.
 //
-//   POST /voice          Twilio's "a call came in" webhook. Returns TwiML that
-//                        connects the call to Conversation Relay.
+//   POST /voice          Twilio's "a call came in" webhook. Asks the caller to
+//                        press a key (robocall gate), then /voice/gate returns
+//                        TwiML that connects the call to Conversation Relay.
 //   WS   /relay          Conversation Relay's WebSocket for the live call.
 //   POST /action         Called when the Conversation Relay session ends.
 //   GET  /sounds/...     The transfer sound.
@@ -23,7 +24,7 @@ import { makeBrain } from "./brain/index.js";
 import { LineState } from "./memory.js";
 import { CallSession } from "./session.js";
 import { dayOperator, operatorFor } from "./cast.js";
-import { closedTwiml, connectTwiml, hangupTwiml, validSignature, welcomeLine } from "./twilio.js";
+import { closedTwiml, connectTwiml, gateTwiml, hangupTwiml, validSignature, welcomeLine } from "./twilio.js";
 import { transferWav } from "./sounds.js";
 import { livePage } from "./live.js";
 import { ProductionRecorder } from "./production.js";
@@ -90,7 +91,19 @@ export async function createServer(overrides = {}) {
     return params;
   }
 
-  const isAdmin = (url) => Boolean(cfg.adminKey) && url.searchParams.get("key") === cfg.adminKey;
+  function sameSecret(given, secret) {
+    if (!secret || !given) return false;
+    const a = crypto.createHash("sha256").update(String(given)).digest();
+    const b = crypto.createHash("sha256").update(String(secret)).digest();
+    return crypto.timingSafeEqual(a, b);
+  }
+  // Owner pages take the key as "Authorization: Bearer <key>" (preferred: it
+  // stays out of address bars and logs) or as ?key=.
+  let currentReq = null;
+  const isAdmin = (url, req = currentReq) => {
+    const auth = req && /^Bearer (.+)$/.exec(req.headers.authorization || "");
+    return sameSecret(auth ? auth[1] : url.searchParams.get("key"), cfg.adminKey);
+  };
 
   function sendJson(res, data, status = 200, headers = {}) {
     res.writeHead(status, { "Content-Type": "application/json", ...headers }).end(JSON.stringify(data));
@@ -101,6 +114,7 @@ export async function createServer(overrides = {}) {
   }
 
   const server = http.createServer(async (req, res) => {
+    currentReq = req;
     try {
       const url = new URL(req.url, "http://x");
       if (req.method === "GET" && url.pathname === "/health") {
@@ -109,7 +123,7 @@ export async function createServer(overrides = {}) {
       if (req.method === "GET" && url.pathname === "/sounds/transfer.wav") {
         return res.writeHead(200, { "Content-Type": "audio/wav", "Content-Length": wav.length, "Cache-Control": "public, max-age=86400" }).end(wav);
       }
-      if (req.method === "POST" && url.pathname === "/voice") {
+      if (req.method === "POST" && (url.pathname === "/voice" || url.pathname === "/voice/gate")) {
         const p = await twilioParams(req, res);
         if (!p) return;
         const from = p.From || "unknown";
@@ -118,13 +132,19 @@ export async function createServer(overrides = {}) {
         const key = line.callerKey(from);
         const blocked = line.checkCaps(from, key);
         if (blocked) return sendXml(res, closedTwiml(blocked));
+        const base = cfg.publicBaseUrl || `http://${req.headers.host}`;
+        const exempt = line.unlimited(from) || production.shouldRecord(from);
+        if (cfg.keypressGate && !exempt) {
+          // First ask for a keypress; only a caller who presses one reaches the AI.
+          if (url.pathname === "/voice") return sendXml(res, gateTwiml({ actionUrl: `${base}/voice/gate`, timeoutSeconds: cfg.gateTimeoutSeconds }));
+          if (!p.Digits) return sendXml(res, hangupTwiml);
+        }
         const operatorId = cfg.nightOperator ? operatorFor(now(), cfg.timeZone) : dayOperator();
         const returning = Boolean(line.recall(key));
         const welcome = welcomeLine({ operatorId, returning });
         const token = crypto.randomBytes(16).toString("hex");
         const record = production.shouldRecord(from);
         tokens.set(callSid, { token, from, operatorId, welcome, record, exp: Date.now() + 60000 });
-        const base = cfg.publicBaseUrl || `http://${req.headers.host}`;
         const wsUrl = base.replace(/^http/, "ws") + "/relay";
         return sendXml(
           res,
@@ -154,8 +174,12 @@ export async function createServer(overrides = {}) {
       if (req.method === "POST" && url.pathname === "/usage-trigger") {
         // Twilio usage trigger callback: real charges crossed the owner's
         // limit in the Twilio console. Close the line (owner exempt).
-        const p = await twilioParams(req, res);
-        if (!p) return;
+        // Accepted only with a valid Twilio signature, or with the secret
+        // USAGE_TRIGGER_TOKEN in the callback address (?token=...).
+        const body = await readBody(req);
+        const p = Object.fromEntries(new URLSearchParams(body));
+        const signed = validSignature(cfg.twilioAuthToken, publicUrl(req), p, req.headers["x-twilio-signature"]);
+        if (!signed && !sameSecret(url.searchParams.get("token"), cfg.usageTriggerToken)) return res.writeHead(403).end("forbidden");
         line.setTwilioStop({ category: p.UsageCategory || null, triggerValue: p.TriggerValue || null, currentValue: p.CurrentValue || null });
         console.warn(`Twilio usage trigger fired (${p.UsageCategory} ${p.CurrentValue} >= ${p.TriggerValue}). The line is closed to callers until reopened.`);
         return res.writeHead(204).end();
@@ -170,7 +194,7 @@ export async function createServer(overrides = {}) {
         const spend = line.monthSpend();
         return sendJson(res, {
           ...spend,
-          note: "Estimated from call minutes at COST_PER_MINUTE_USD. Twilio's console and the Claude Console show the real charges.",
+          note: "Estimated from call minutes at COST_PER_MINUTE_USD. minutes/estimatedUsd count toward the cap; owner* are the owner's own calls, tracked apart. Twilio's console and the Claude Console show the real charges.",
           costPerMinuteUsd: cfg.costPerMinuteUsd,
           alertAtUsd: cfg.spendAlertUsd,
           hardStopAtUsd: cfg.spendHardStopUsd || null,
@@ -236,7 +260,7 @@ export async function createServer(overrides = {}) {
           return;
         }
         tokens.delete(msg.callSid);
-        line.callStarted(msg.callSid, line.callerKey(t.from));
+        line.callStarted(msg.callSid, line.callerKey(t.from), { owner: line.isOwner(t.from) });
         const callSid = msg.callSid;
         const recorded = t.record && production.start(callSid, { startedAt: now(), operatorId: t.operatorId });
         session = new CallSession({

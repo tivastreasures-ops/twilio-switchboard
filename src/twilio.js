@@ -57,6 +57,22 @@ export function connectTwiml({ wsUrl, actionUrl, operatorId, welcome, callToken,
 </Response>`;
 }
 
+// The robocall gate: callers press a key before the AI line opens. Automated
+// dialers that don't press anything hear this for a few seconds at the plain
+// phone rate and are hung up, without ever reaching the AI (Conversation
+// Relay and Claude). Twilio's answering-machine detection only works on calls
+// it places, not on calls it receives, so a keypress is the check here.
+export function gateTwiml({ actionUrl, timeoutSeconds = 8 }) {
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+  <Gather input="dtmf" numDigits="1" timeout="${Number(timeoutSeconds) || 8}" action="${esc(actionUrl)}" method="POST">
+    <Say voice="Polly.Matthew">Olympus Switchboard. To be connected, press any key on your phone now.</Say>
+  </Gather>
+  <Say voice="Polly.Matthew">No key pressed. Goodbye!</Say>
+  <Hangup/>
+</Response>`;
+}
+
 // When the line can't take the call (caps), say why in Hermes's words and hang up.
 export function closedTwiml(reason) {
   const lines = {

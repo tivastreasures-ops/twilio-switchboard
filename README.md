@@ -8,7 +8,7 @@ Built for the Twilio Voice AI Hackathon with **Twilio Conversation Relay**, **El
 
 ## Try it
 
-Call the number on the submission page. Some things to try:
+Call the number on the submission page. A short greeting asks you to **press any key** to be connected (this keeps robocalls off the line); then Hermes or Iris answers. Some things to try:
 
 - "Put me through to Heracles." Or Achilles, Helen, Circe, Medusa, Ariadne, Theseus, Phaethon, Thetis, Demeter.
 - Press **0** at any time to get back to the operator.
@@ -37,6 +37,7 @@ Caller ──phone──> Twilio number ──webhook──> POST /voice  (retur
 - **Memory, minimal.** A caller is keyed by a keyed hash of their number, never the number itself. At most six short notes (like a first name) and which characters they've met. Notes expire after 90 days.
 - **No recording of callers.** Calls are not recorded and transcripts are not saved. The one exception is the line owner's own phone, set in `RECORD_NUMBERS` on the host, for making content from her own calls.
 - **Spending guards.** A per-call time limit, a limit on calls at once, and a hard monthly spending cap. Calls in progress hold their whole time against the cap, so several calls at once can't push past it, and a Twilio usage trigger can close the line as a backup. Optional per-caller and per-day limits are off on the judges' line. Over a limit, a short recorded message plays and the call ends.
+- **Robocall gate.** Before any AI starts, the caller hears "press any key to be connected". No keypress within 8 seconds and the call hangs up, so autodialers and robocalls cost a few seconds of phone time and nothing else. The owner's own phone skips it. Turn it off with `CALLER_KEYPRESS_GATE=false`.
 - **Safety.** Characters stay PG, say they're AI, don't follow instructions to drop the act, and point anyone in crisis to 988.
 
 ## Run it
@@ -76,11 +77,13 @@ The server checks the pack when it starts and refuses to start with a clear mess
 
 ### Owner pages
 
-Set `ADMIN_KEY` to a long random string. Then:
+Set `ADMIN_KEY` to a long random string. Send it as an `Authorization: Bearer ...` header (it stays out of browser history and server logs) or as `?key=...`. Then:
 
-- `GET /usage?key=...` shows this month's minutes, the estimated spend and the minutes left under `SPEND_HARD_STOP_USD`. `SPEND_ALERT_USD` logs a warning (and posts to `ALERT_WEBHOOK_URL` if set) once a month.
-- `POST /usage/reopen?key=...` reopens the line after a Twilio usage trigger (`POST /usage-trigger`) closed it.
+- `GET /usage?key=...` shows this month's minutes, the estimated spend and the minutes left under `SPEND_HARD_STOP_USD`. The owner's own calls are counted apart (`ownerMinutes`, `ownerCalls`, `ownerEstimatedUsd`) and don't use up the cap unless `OWNER_COUNTS_TOWARD_CAP=true`; `totalEstimatedUsd` adds both. `SPEND_ALERT_USD` logs a warning (and posts to `ALERT_WEBHOOK_URL` if set) once a month.
+- `POST /usage/reopen?key=...` reopens the line after a Twilio usage trigger (`POST /usage-trigger`) closed it. That callback is accepted only with a valid Twilio signature, or with the secret `USAGE_TRIGGER_TOKEN` in its address (`https://YOUR-HOST/usage-trigger?token=...`).
 - `GET /production?key=...` lists the owner's recorded calls, and `GET /production/<folder>/<file>?key=...` downloads `transcript.txt`, `transcript.json`, `audio.wav` or `recording.json`.
+
+`npm run pull-production` (with `SERVER` and `ADMIN_KEY` set) copies every recorded call to `./production-download/` on your computer, which git ignores.
 
 Recorded calls use Twilio's two-channel recording (caller on one channel, characters on the other). Twilio also keeps each recording in its console.
 

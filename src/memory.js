@@ -30,7 +30,7 @@ export class LineState {
     this.callers = new JsonStore(path.join(cfg.dataDir, "callers.json"), {});
     this.usage = new JsonStore(path.join(cfg.dataDir, "usage.json"), { days: {} });
     this.news = new JsonStore(path.join(cfg.dataDir, "news.json"), { days: {} });
-    this.active = new Map(); // callSid -> { started, key, allowed }
+    this.active = new Map(); // callSid -> { started, key, owner, allowed }
     this.pruneOld();
   }
 
@@ -159,7 +159,10 @@ export class LineState {
     const { spendHardStopUsd, costPerMinuteUsd } = this.cfg;
     if (!(spendHardStopUsd > 0) || !(costPerMinuteUsd > 0)) return Infinity;
     let held = 0;
-    for (const [sid, a] of this.active) if (sid !== excludeCallSid) held += (a.allowed ?? this.cfg.maxCallMinutes ?? 0) + this.graceMinutes();
+    for (const [sid, a] of this.active) {
+      if (sid === excludeCallSid || (a.owner && !this.cfg.ownerCountsTowardCap)) continue;
+      held += (a.allowed ?? this.cfg.maxCallMinutes ?? 0) + this.graceMinutes();
+    }
     return spendHardStopUsd / costPerMinuteUsd - this.monthSpend().minutes - held;
   }
 
@@ -214,18 +217,45 @@ export class LineState {
     return dayKey(this.now(), this.cfg.timeZone).slice(0, 7);
   }
 
+  // minutes/calls/estimatedUsd are the callers' calls, which the spending cap
+  // counts. owner* are the owner's own calls (UNLIMITED_NUMBERS and
+  // RECORD_NUMBERS), tracked apart: they skip the cap and, unless
+  // OWNER_COUNTS_TOWARD_CAP is on, don't use it up either.
   monthSpend(month = this.monthKey()) {
     const m = (this.usage.data.months || {})[month] || { minutes: 0, calls: 0 };
-    return { month, minutes: m.minutes, calls: m.calls, estimatedUsd: round(m.minutes * this.cfg.costPerMinuteUsd), alerted: Boolean(m.alerted) };
+    const ownerMinutes = m.ownerMinutes || 0;
+    const cost = this.cfg.costPerMinuteUsd;
+    const countOwner = this.cfg.ownerCountsTowardCap;
+    const minutes = round(m.minutes + (countOwner ? ownerMinutes : 0));
+    return {
+      month,
+      minutes,
+      calls: m.calls + (countOwner ? m.ownerCalls || 0 : 0),
+      estimatedUsd: round(minutes * cost),
+      ownerMinutes,
+      ownerCalls: m.ownerCalls || 0,
+      ownerEstimatedUsd: round(ownerMinutes * cost),
+      totalEstimatedUsd: round((m.minutes + ownerMinutes) * cost),
+      alerted: Boolean(m.alerted),
+    };
   }
 
-  // Adds a finished call to this month's total. Returns the month's numbers
+  isOwner(phone) {
+    return this.unlimited(phone) || (this.cfg.recordNumbers || []).includes(phone);
+  }
+
+  // Adds a finished call to this month's totals. Returns the month's numbers
   // and whether this call just crossed the alert level.
-  addToMonth(minutes) {
+  addToMonth(minutes, owner = false) {
     const months = (this.usage.data.months ||= {});
     const m = (months[this.monthKey()] ||= { minutes: 0, calls: 0 });
-    m.minutes = round(m.minutes + minutes);
-    m.calls += 1;
+    if (owner) {
+      m.ownerMinutes = round((m.ownerMinutes || 0) + minutes);
+      m.ownerCalls = (m.ownerCalls || 0) + 1;
+    } else {
+      m.minutes = round(m.minutes + minutes);
+      m.calls += 1;
+    }
     const spend = this.monthSpend();
     let crossed = false;
     if (this.cfg.spendAlertUsd > 0 && spend.estimatedUsd >= this.cfg.spendAlertUsd && !m.alerted) {
@@ -236,8 +266,8 @@ export class LineState {
     return { ...spend, crossed };
   }
 
-  callStarted(callSid, key) {
-    this.active.set(callSid, { started: this.now().getTime(), key });
+  callStarted(callSid, key, { owner = false } = {}) {
+    this.active.set(callSid, { started: this.now().getTime(), key, owner });
   }
 
   callEnded(callSid) {
@@ -249,7 +279,7 @@ export class LineState {
     const day = (this.usage.data.days[today] ||= { line: 0, callers: {} });
     day.line = round(day.line + minutes);
     day.callers[a.key] = round((day.callers[a.key] || 0) + minutes);
-    const spend = this.addToMonth(minutes);
+    const spend = this.addToMonth(minutes, a.owner);
     if (spend.crossed && this.onSpendAlert) this.onSpendAlert(spend);
     return minutes;
   }
