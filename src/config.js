@@ -47,21 +47,24 @@ export function loadConfig() {
 
     // Call limits. 0 turns a limit off. The judges' line runs with no daily
     // caps (the rules ask for free, unrestricted access during judging); the
-    // per-call limit and the limit on calls at once stop runaway costs.
+    // per-call limit, the limit on calls at once and the monthly spending cap
+    // stop runaway costs.
     maxCallMinutes: num("MAX_CALL_MINUTES", 15),
     callerDailyMinutes: num("CALLER_DAILY_MINUTES", 0),
     lineDailyMinutes: num("LINE_DAILY_MINUTES", 0),
-    maxConcurrentCalls: num("MAX_CONCURRENT_CALLS", 10),
+    maxConcurrentCalls: num("MAX_CONCURRENT_CALLS", 3),
     // Numbers that skip every cap (the owner's phone). E.164.
     unlimitedNumbers: list("UNLIMITED_NUMBERS"),
 
-    // Spending watch. The server estimates what each minute costs and keeps a
-    // monthly total. At SPEND_ALERT_USD it logs a warning and, if set, posts to
-    // ALERT_WEBHOOK_URL once a month. SPEND_HARD_STOP_USD (0 = off) closes the
-    // line for the rest of the month; leave it off on the judges' line.
+    // Spending. The server estimates what each minute costs (Twilio plus
+    // Claude) and keeps a monthly total. At SPEND_ALERT_USD it logs a warning
+    // and, if set, posts to ALERT_WEBHOOK_URL once a month. SPEND_HARD_STOP_USD
+    // is a hard cap: new calls get a short "closed for now" message and calls
+    // in progress are cut short so the month's estimate stays under it.
+    // UNLIMITED_NUMBERS skip it. 0 turns the cap off. Raise it before judging.
     costPerMinuteUsd: num("COST_PER_MINUTE_USD", 0.15),
-    spendAlertUsd: num("SPEND_ALERT_USD", 20),
-    spendHardStopUsd: num("SPEND_HARD_STOP_USD", 0),
+    spendAlertUsd: num("SPEND_ALERT_USD", 15),
+    spendHardStopUsd: num("SPEND_HARD_STOP_USD", 20),
     alertWebhookUrl: process.env.ALERT_WEBHOOK_URL || "",
 
     // Production recordings. Only calls FROM these numbers are recorded (audio

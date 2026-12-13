@@ -30,7 +30,7 @@ export class LineState {
     this.callers = new JsonStore(path.join(cfg.dataDir, "callers.json"), {});
     this.usage = new JsonStore(path.join(cfg.dataDir, "usage.json"), { days: {} });
     this.news = new JsonStore(path.join(cfg.dataDir, "news.json"), { days: {} });
-    this.active = new Map(); // callSid -> { started, key }
+    this.active = new Map(); // callSid -> { started, key, allowed }
     this.pruneOld();
   }
 
@@ -130,27 +130,82 @@ export class LineState {
   }
 
   // Returns null if the call may go ahead, or a reason string. A limit set to
-  // 0 is off.
+  // 0 is off. Numbers in UNLIMITED_NUMBERS (the owner) skip every check,
+  // the spending cap included, so the owner can still test a closed line.
   checkCaps(phone, key) {
     if (this.unlimited(phone)) return null;
-    const { maxConcurrentCalls, lineDailyMinutes, callerDailyMinutes, spendHardStopUsd } = this.cfg;
+    const { maxConcurrentCalls, lineDailyMinutes, callerDailyMinutes } = this.cfg;
+    if (this.spendStopped()) return "spend_stop";
     if (maxConcurrentCalls > 0 && this.active.size >= maxConcurrentCalls) return "busy";
-    if (spendHardStopUsd > 0 && this.monthSpend().estimatedUsd >= spendHardStopUsd) return "spend_stop";
     const used = this.minutesUsed(key);
     if (lineDailyMinutes > 0 && used.line >= lineDailyMinutes) return "line_closed";
     if (callerDailyMinutes > 0 && used.caller >= callerDailyMinutes) return "caller_limit";
     return null;
   }
 
-  // Minutes this call may run, given today's caps.
-  allowedMinutes(phone, key) {
+  // True when this month's spending cap is reached: by the server's own
+  // estimate (finished calls plus the time held for calls in progress), or
+  // because a Twilio usage trigger reported real spend over the limit.
+  spendStopped() {
+    if (this.twilioStop()) return true;
+    return this.budgetMinutes() - this.graceMinutes() < 1;
+  }
+
+  // Call minutes left under SPEND_HARD_STOP_USD this month, after finished
+  // calls and the minutes already held for calls in progress (each call holds
+  // its whole time limit, so calls running at once can't overshoot the cap).
+  // Infinity when no cap is set.
+  budgetMinutes(excludeCallSid = null) {
+    const { spendHardStopUsd, costPerMinuteUsd } = this.cfg;
+    if (!(spendHardStopUsd > 0) || !(costPerMinuteUsd > 0)) return Infinity;
+    let held = 0;
+    for (const [sid, a] of this.active) if (sid !== excludeCallSid) held += (a.allowed ?? this.cfg.maxCallMinutes ?? 0) + this.graceMinutes();
+    return spendHardStopUsd / costPerMinuteUsd - this.monthSpend().minutes - held;
+  }
+
+  // A call past its time limit gets this long to say goodbye before it is cut.
+  graceMinutes() {
+    return (this.cfg.hardStopGraceMs ?? 45000) / 60000;
+  }
+
+  // Minutes this call may run, given today's caps and the spending cap.
+  allowedMinutes(phone, key, callSid = null) {
     const max = this.cfg.maxCallMinutes > 0 ? this.cfg.maxCallMinutes : 60;
-    if (this.unlimited(phone)) return max;
-    const used = this.minutesUsed(key);
-    const left = [max];
-    if (this.cfg.lineDailyMinutes > 0) left.push(this.cfg.lineDailyMinutes - used.line);
-    if (this.cfg.callerDailyMinutes > 0) left.push(this.cfg.callerDailyMinutes - used.caller);
-    return Math.max(Math.min(1, max), Math.min(...left));
+    let minutes = max;
+    if (!this.unlimited(phone)) {
+      const used = this.minutesUsed(key);
+      const left = [max, this.budgetMinutes(callSid) - this.graceMinutes()];
+      if (this.cfg.lineDailyMinutes > 0) left.push(this.cfg.lineDailyMinutes - used.line);
+      if (this.cfg.callerDailyMinutes > 0) left.push(this.cfg.callerDailyMinutes - used.caller);
+      minutes = Math.max(Math.min(1, max), Math.min(...left));
+    }
+    const a = callSid && this.active.get(callSid);
+    if (a) a.allowed = minutes;
+    return minutes;
+  }
+
+  // ---------- Twilio usage trigger (backstop) ----------
+
+  // Called when a Twilio usage trigger fires (real charges, not an estimate).
+  // Closes the line to everyone but the owner until the month ends or the
+  // owner reopens it.
+  setTwilioStop(info) {
+    const months = (this.usage.data.months ||= {});
+    const m = (months[this.monthKey()] ||= { minutes: 0, calls: 0 });
+    m.twilioStop = { at: this.now().toISOString(), ...info };
+    this.usage.save();
+  }
+
+  twilioStop() {
+    return ((this.usage.data.months || {})[this.monthKey()] || {}).twilioStop || null;
+  }
+
+  reopen() {
+    const m = (this.usage.data.months || {})[this.monthKey()];
+    if (m && m.twilioStop) {
+      delete m.twilioStop;
+      this.usage.save();
+    }
   }
 
   // ---------- monthly spending watch ----------

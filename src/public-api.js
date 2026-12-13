@@ -33,8 +33,8 @@ function visibleIds() {
 export function availability(cfg, line, date) {
   let status = "open";
   let reason = null;
-  const { maxConcurrentCalls, spendHardStopUsd, lineDailyMinutes } = cfg;
-  if (spendHardStopUsd > 0 && line.monthSpend().estimatedUsd >= spendHardStopUsd) {
+  const { maxConcurrentCalls, lineDailyMinutes } = cfg;
+  if (line.spendStopped()) {
     status = "closed";
     reason = "resting";
   } else if (lineDailyMinutes > 0 && line.minutesUsed("").line >= lineDailyMinutes) {

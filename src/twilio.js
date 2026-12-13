@@ -62,7 +62,7 @@ export function closedTwiml(reason) {
   const lines = {
     busy: "Olympus Switchboard. All our lines are busy with other mortals right now. Please call back in a few minutes!",
     line_closed: "Olympus Switchboard. The gods have gone to dinner and the switchboard is closed for today. Call back tomorrow!",
-    spend_stop: "Olympus Switchboard. The switchboard is resting for now. Please call back another day!",
+    spend_stop: "Olympus Switchboard. The switchboard is closed for now. Please call back another day!",
     caller_limit: "Olympus Switchboard. You've used up today's time on the line, you legend. Call back tomorrow, there'll be new gossip!",
     error: "Olympus Switchboard. The line to Olympus is down for a moment. Please call back soon!",
   };

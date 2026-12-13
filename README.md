@@ -36,7 +36,7 @@ Caller ──phone──> Twilio number ──webhook──> POST /voice  (retur
 - **Stories in content files.** The cast, the seasonal storylines (holidays, New Year, Valentine's Day, one beat per character per day), the shared news and the secrets live in JSON under `content/olympus/`. Add or swap a season by adding a file; nothing in `src/` changes. See *Content packs* below.
 - **Memory, minimal.** A caller is keyed by a keyed hash of their number, never the number itself. At most six short notes (like a first name) and which characters they've met. Notes expire after 90 days.
 - **No recording of callers.** Calls are not recorded and transcripts are not saved. The one exception is the line owner's own phone, set in `RECORD_NUMBERS` on the host, for making content from her own calls.
-- **Spending guards.** A per-call time limit and a limit on calls at once, a monthly spending estimate with an alert, and optional per-caller, per-day and monthly stops (off on the judges' line). Over a limit, a short recorded message plays and the call ends.
+- **Spending guards.** A per-call time limit, a limit on calls at once, and a hard monthly spending cap. Calls in progress hold their whole time against the cap, so several calls at once can't push past it, and a Twilio usage trigger can close the line as a backup. Optional per-caller and per-day limits are off on the judges' line. Over a limit, a short recorded message plays and the call ends.
 - **Safety.** Characters stay PG, say they're AI, don't follow instructions to drop the act, and point anyone in crisis to 988.
 
 ## Run it
@@ -78,7 +78,8 @@ The server checks the pack when it starts and refuses to start with a clear mess
 
 Set `ADMIN_KEY` to a long random string. Then:
 
-- `GET /usage?key=...` shows this month's minutes and the estimated spend. `SPEND_ALERT_USD` logs a warning (and posts to `ALERT_WEBHOOK_URL` if set) once a month.
+- `GET /usage?key=...` shows this month's minutes, the estimated spend and the minutes left under `SPEND_HARD_STOP_USD`. `SPEND_ALERT_USD` logs a warning (and posts to `ALERT_WEBHOOK_URL` if set) once a month.
+- `POST /usage/reopen?key=...` reopens the line after a Twilio usage trigger (`POST /usage-trigger`) closed it.
 - `GET /production?key=...` lists the owner's recorded calls, and `GET /production/<folder>/<file>?key=...` downloads `transcript.txt`, `transcript.json`, `audio.wav` or `recording.json`.
 
 Recorded calls use Twilio's two-channel recording (caller on one channel, characters on the other). Twilio also keeps each recording in its console.

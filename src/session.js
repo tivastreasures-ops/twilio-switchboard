@@ -70,7 +70,7 @@ export class CallSession {
     this.lastSpoken = "";
     this.spokenSecrets = new Set(); // secrets said during this call
 
-    const minutes = line.allowedMinutes(this.from, this.key);
+    const minutes = line.allowedMinutes(this.from, this.key, this.callSid);
     this.timers.push(setTimeout(() => this.timeUp(), Math.max(cfg.minTimeUpMs ?? 15000, (minutes - 0.5) * 60000)));
     this.timers.push(setTimeout(() => this.hardStop(), minutes * 60000 + (cfg.hardStopGraceMs ?? 45000)));
     this.emit({ speaker: CAST[operatorId].name, characterId: operatorId, text: welcomeLine });

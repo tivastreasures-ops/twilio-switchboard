@@ -132,11 +132,58 @@ test("spending watch: one alert a month at SPEND_ALERT_USD, and an optional hard
   // Alerts don't close the line.
   assert.match((await new FakeCall(app).ring()).text, /<ConversationRelay/);
 
-  const app2 = await startApp({ costPerMinuteUsd: 1, spendHardStopUsd: 0.005, unlimitedNumbers: [OWNER] });
-  t.after(() => app2.close());
-  await shortCall(app2, "+15550000013", { wait: 700 });
-  assert.match((await new FakeCall(app2).ring()).text, /resting for now[\s\S]*<Hangup\/>/);
-  assert.match((await new FakeCall(app2, OWNER).ring()).text, /<ConversationRelay/);
+});
+
+test("spending cap: calls in progress hold their time, so the line closes before the cap, owner exempt", async (t) => {
+  // $1 a minute, $4 cap, 1-minute calls plus 45 s to say goodbye: two calls at
+  // once hold 3.5 minutes, which leaves too little for a third.
+  const app = await startApp({ costPerMinuteUsd: 1, spendHardStopUsd: 4, maxCallMinutes: 1, unlimitedNumbers: [OWNER] });
+  t.after(() => app.close());
+  const a = new FakeCall(app, "+15550000021");
+  await a.ring();
+  await a.connect();
+  await a.say("hello");
+  const b = new FakeCall(app, "+15550000022");
+  await b.ring();
+  await b.connect();
+  await b.say("hello");
+  assert.ok(app.line.spendStopped());
+  assert.match((await new FakeCall(app, "+15550000023").ring()).text, /closed for now[\s\S]*<Hangup\/>/);
+  assert.equal((await (await get(app, "/api/availability")).json()).status, "closed");
+  assert.match((await new FakeCall(app, OWNER).ring()).text, /<ConversationRelay/);
+  await postSigned(app, "/action", { CallSid: a.callSid });
+  await postSigned(app, "/action", { CallSid: b.callSid });
+  a.hangup();
+  b.hangup();
+  assert.match((await new FakeCall(app, "+15550000023").ring()).text, /<ConversationRelay/);
+});
+
+test("spending cap: a call is cut short to fit what's left under the cap", async (t) => {
+  // $1 a minute, $2.35 cap: 2.35 minutes minus 0.75 to say goodbye = 1.6.
+  const app = await startApp({ costPerMinuteUsd: 1, spendHardStopUsd: 2.35, maxCallMinutes: 15 });
+  t.after(() => app.close());
+  const a = new FakeCall(app, "+15550000031");
+  await a.ring();
+  await a.connect();
+  await a.say("hello");
+  assert.ok(Math.abs(app.line.active.get(a.callSid).allowed - 1.6) < 1e-9);
+  assert.match((await new FakeCall(app, "+15550000032").ring()).text, /closed for now/);
+  a.hangup();
+});
+
+test("spending cap: a Twilio usage trigger closes the line until the owner reopens it", async (t) => {
+  const app = await startApp({ adminKey: "k3y", unlimitedNumbers: [OWNER] });
+  t.after(() => app.close());
+  assert.equal((await postSigned(app, "/usage-trigger", { UsageCategory: "totalprice" }, { badSignature: true })).status, 403);
+  const r = await postSigned(app, "/usage-trigger", { AccountSid: "ACtest", UsageCategory: "totalprice", TriggerValue: "20", CurrentValue: "20.31" });
+  assert.equal(r.status, 204);
+  assert.match((await new FakeCall(app).ring()).text, /closed for now/);
+  assert.match((await new FakeCall(app, OWNER).ring()).text, /<ConversationRelay/);
+  const usage = await (await get(app, "/usage?key=k3y")).json();
+  assert.equal(usage.closedByTwilioTrigger.currentValue, "20.31");
+  assert.equal((await fetch(app.cfg.publicBaseUrl + "/usage/reopen", { method: "POST" })).status, 404);
+  await fetch(app.cfg.publicBaseUrl + "/usage/reopen?key=k3y", { method: "POST" });
+  assert.match((await new FakeCall(app).ring()).text, /<ConversationRelay/);
 });
 
 test("website API: public cast without prompts or voices, availability, CORS, read-only", async (t) => {

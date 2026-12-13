@@ -9,6 +9,8 @@
 //   GET  /live           Optional live transcript page for filming the demo.
 //   GET  /api/...        Read-only line info for a companion website (see the README).
 //   GET  /usage          Owner: this month's minutes and estimated spend (ADMIN_KEY).
+//   POST /usage/reopen   Owner: reopen the line after a Twilio usage trigger closed it (ADMIN_KEY).
+//   POST /usage-trigger  Twilio usage trigger callback: closes the line (owner exempt).
 //   GET  /production     Owner: recorded production calls and their files (ADMIN_KEY).
 //   GET  /health         For the host's health check.
 
@@ -149,6 +151,20 @@ export async function createServer(overrides = {}) {
       if (url.pathname.startsWith("/api/")) {
         return api(req, res, url);
       }
+      if (req.method === "POST" && url.pathname === "/usage-trigger") {
+        // Twilio usage trigger callback: real charges crossed the owner's
+        // limit in the Twilio console. Close the line (owner exempt).
+        const p = await twilioParams(req, res);
+        if (!p) return;
+        line.setTwilioStop({ category: p.UsageCategory || null, triggerValue: p.TriggerValue || null, currentValue: p.CurrentValue || null });
+        console.warn(`Twilio usage trigger fired (${p.UsageCategory} ${p.CurrentValue} >= ${p.TriggerValue}). The line is closed to callers until reopened.`);
+        return res.writeHead(204).end();
+      }
+      if (req.method === "POST" && url.pathname === "/usage/reopen") {
+        if (!isAdmin(url)) return res.writeHead(404).end("not found");
+        line.reopen();
+        return sendJson(res, { reopened: true, closed: line.spendStopped() });
+      }
       if (req.method === "GET" && url.pathname === "/usage") {
         if (!isAdmin(url)) return res.writeHead(404).end("not found");
         const spend = line.monthSpend();
@@ -158,6 +174,9 @@ export async function createServer(overrides = {}) {
           costPerMinuteUsd: cfg.costPerMinuteUsd,
           alertAtUsd: cfg.spendAlertUsd,
           hardStopAtUsd: cfg.spendHardStopUsd || null,
+          minutesLeftUnderCap: Number.isFinite(line.budgetMinutes()) ? Math.max(0, Math.floor(line.budgetMinutes())) : null,
+          closedBySpendCap: line.spendStopped(),
+          closedByTwilioTrigger: line.twilioStop(),
           callsNow: line.active.size,
         });
       }
