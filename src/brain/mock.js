@@ -5,10 +5,30 @@
 //   "my name is <name>"                             -> remember
 //   "forget me"                                     -> forget_caller
 //   "I escaped"                                      -> log_event
+//   to the operator: "I don't know" -> asks what the call is about; a topic word
+//   (from the pack's topics) -> transfer; still unsure -> the menu; "surprise
+//   me" -> transfer_to "surprise"
 // Anything else gets a short in-character line.
 
 import { CAST, CHARACTER_IDS, dayOperator } from "../cast.js";
 import { CONTENT } from "../content.js";
+import { SURPRISE, directoryIds } from "../directory.js";
+
+function lastAssistantText(messages) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.role !== "assistant") continue;
+    const parts = typeof m.content === "string" ? [m.content] : m.content.filter((b) => b.type === "text").map((b) => b.text);
+    return parts.join(" ");
+  }
+  return "";
+}
+
+function menuNames(system = []) {
+  const text = (Array.isArray(system) ? system.map((b) => b.text || "") : [String(system)]).join("\n");
+  const hit = /Menu if they can't decide: ([^\n]*)/.exec(text);
+  return hit ? hit[1] : "surprise me.";
+}
 
 function lastUserText(messages) {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -46,7 +66,7 @@ export class MockBrain {
     this.delayMs = cfg.mockDelayMs ?? 5;
   }
 
-  async *turn({ messages }) {
+  async *turn({ system, messages }) {
     const text = lastUserText(messages).toLowerCase();
     const me = activeCharacter(messages);
     const name = CAST[me].name;
@@ -71,7 +91,29 @@ export class MockBrain {
       (cid) => cid !== me && CAST[cid].aka.some((a) => text.includes(a)) && !justTransferred,
     );
 
-    if (justTransferred) {
+    const isOperator = Boolean(CAST[me].operator);
+    const topicMatch =
+      isOperator && !justTransferred && !target
+        ? directoryIds().find((cid) => (CAST[cid].topics || []).some((t) => text.includes(t.toLowerCase())))
+        : null;
+    const askedAbout = /calling about/i.test(lastAssistantText(messages));
+    const unsure = /\b(don'?t know|not sure|no idea|anyone|whoever|can'?t decide|dunno)\b/.test(text);
+
+    if (isOperator && !justTransferred && /surprise me/.test(text)) {
+      yield* speak("Ooh, a mystery call. Hold please!");
+      const t = { type: "tool_use", id: id(), name: "transfer_to", input: { character: SURPRISE } };
+      content.push(t);
+      yield { type: "tool", id: t.id, name: t.name, input: t.input };
+    } else if (topicMatch) {
+      yield* speak(`That sounds like a job for ${CAST[topicMatch].name}. Putting you through!`);
+      const t = { type: "tool_use", id: id(), name: "transfer_to", input: { character: topicMatch } };
+      content.push(t);
+      yield { type: "tool", id: t.id, name: t.name, input: t.input };
+    } else if (isOperator && !justTransferred && !target && unsure && askedAbout) {
+      yield* speak(`No problem. Today you could try ${menuNames(system)}`);
+    } else if (isOperator && !justTransferred && !target && unsure) {
+      yield* speak("What are you calling about today?");
+    } else if (justTransferred) {
       yield* speak(`${name} here. What can I do for you?`);
     } else if (/\b(bye|goodbye|hang up)\b/.test(text) || text.includes("time is up")) {
       yield* speak(`Goodbye from ${name}! Call back tomorrow.`);

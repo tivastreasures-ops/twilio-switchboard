@@ -6,6 +6,7 @@ import { CAST, DEFAULT_VOICE } from "./cast.js";
 import { CONTENT } from "./content.js";
 import { activeNote, callContext, staticSystemPrompt, tools, validToolInput } from "./prompt.js";
 import { SpeechFilter, estimateSpeechMs } from "./speech.js";
+import { SURPRISE, surprisePick } from "./directory.js";
 
 // Fixed lines and secrets come from the content pack (content/<pack>/).
 const SECRETS = CONTENT.secrets;
@@ -306,19 +307,27 @@ export class CallSession {
     this.commit(userContent, system, content);
 
     let transferTo = null;
+    let transferReason = null;
     let endReason = null;
     for (const call of calls) {
       const ok = validToolInput(call.name, call.input);
       let result = "ok";
       if (!ok) result = "invalid input";
       else if (call.name === "transfer_to") {
-        const target = call.input.character;
-        const hidden = SECRETS.hidden[target];
-        if (hidden && !this.unlocked(hidden.unlockedBy)) result = hidden.refusal || "Refused: that line needs a secret first.";
+        let target = call.input.character;
+        let surprise = false;
+        if (target === SURPRISE) {
+          surprise = true;
+          target = surprisePick({ active: this.active, met: this.line.recall(this.key)?.met || [], random: this.cfg.random });
+        }
+        const hidden = target && SECRETS.hidden[target];
+        if (!target) result = "Nobody else is free for a surprise. Suggest someone instead.";
+        else if (hidden && !this.unlocked(hidden.unlockedBy)) result = hidden.refusal || "Refused: that line needs a secret first.";
         else if (target === this.active) result = "Already connected to that character.";
         else {
           transferTo = target;
-          result = `Connected. ${CAST[target].name} is on the line now.`;
+          transferReason = surprise ? "a surprise pick: the caller asked the operator to surprise them" : null;
+          result = `Connected${surprise ? " (surprise pick)" : ""}. ${CAST[target].name} is on the line now.`;
         }
       } else if (call.name === "end_call") {
         endReason = call.input.reason;
@@ -339,7 +348,7 @@ export class CallSession {
       return false;
     }
     if (transferTo) {
-      this.switchTo(transferTo);
+      this.switchTo(transferTo, transferReason || undefined);
       this.mustRespond = true; // the new character greets the caller
       return true;
     }

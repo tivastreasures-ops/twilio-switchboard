@@ -80,6 +80,8 @@ export function validate(c) {
     if (!/^[a-z][a-z0-9_]*$/.test(id)) problems.push(`character id "${id}" must be lowercase letters, digits or _`);
     for (const k of ["name", "voice", "sheet"]) if (!ch[k]) problems.push(`character ${id} needs ${k}`);
     if (!Array.isArray(ch.aka) || !ch.aka.length) problems.push(`character ${id} needs aka (names callers might say)`);
+    if (ch.callAbout !== undefined && typeof ch.callAbout !== "string") problems.push(`character ${id}: callAbout must be text`);
+    if (ch.topics !== undefined && (!Array.isArray(ch.topics) || ch.topics.some((t) => typeof t !== "string" || !t))) problems.push(`character ${id}: topics must be a list of words`);
   }
   const { day, night } = c.operators;
   if (!c.characters[day]) problems.push(`operators.day "${day}" is not a character`);

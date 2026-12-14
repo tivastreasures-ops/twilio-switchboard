@@ -21,6 +21,7 @@ function publicCharacter(id) {
     name: c.name,
     kind: c.kind,
     tagline: c.tagline || "",
+    callAbout: c.callAbout || "",
     role: c.operator ? "operator" : "character",
   };
 }

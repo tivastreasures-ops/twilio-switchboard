@@ -10,6 +10,7 @@ Built for the Twilio Voice AI Hackathon with **Twilio Conversation Relay**, **El
 
 Call the number on the submission page. A short greeting asks you to **press any key** to be connected (this keeps robocalls off the line); then Hermes or Iris answers. Some things to try:
 
+- Not sure who to call? Say so. The operator asks what you're calling about and puts you through to whoever fits ("a bad day" gets Medusa). Still can't decide? You get a short menu of who's in, or ask to be surprised.
 - "Put me through to Heracles." Or Achilles, Helen, Circe, Medusa, Ariadne, Theseus, Phaethon, Thetis, Demeter.
 - Press **0** at any time to get back to the operator.
 - Dial **6293** (M-A-Z-E) on the keypad.
@@ -32,6 +33,7 @@ Caller ──phone──> Twilio number ──webhook──> POST /voice  (retur
 - **One conversation, many characters.** Each call keeps one conversation. A transfer sends Conversation Relay a `config` message that changes the voice, and a short note tells the model who is on the line now.
 - **Streaming.** The model's words are sent to Twilio as they arrive, so the voice starts within a second or two.
 - **Interruptions.** Talk over a character and they stop; the conversation records what you actually heard.
+- **Help choosing.** Each character has a `callAbout` line and `topics` in the content pack. The operator asks one question, matches the answer against that directory, and transfers with a playful line. If the caller still can't decide, the operator offers three names (a different set each day, people the caller hasn't met first) or "surprise me". A surprise is only picked when the caller asks; the server chooses someone new to them and tells that character it was a surprise. Hidden lines are never offered, and Hera never comes to the phone.
 - **Keypad.** `0` returns to the operator and `6293` reaches Ariadne's labyrinth, handled by the server without waiting for the model.
 - **Stories in content files.** The cast, the seasonal storylines (holidays, New Year, Valentine's Day, one beat per character per day), the shared news and the secrets live in JSON under `content/olympus/`. Add or swap a season by adding a file; nothing in `src/` changes. See *Content packs* below.
 - **Memory, minimal.** A caller is keyed by a keyed hash of their number, never the number itself. At most six short notes (like a first name) and which characters they've met. Notes expire after 90 days.
@@ -67,7 +69,7 @@ Everything a caller hears that isn't code is in `content/olympus/`:
 
 | File | What's in it |
 |---|---|
-| `cast.json` | Characters, voices, character sheets, operators, greetings, safety rules |
+| `cast.json` | Characters, voices, character sheets, `callAbout` and `topics` for the operator's directory, operators, greetings, safety rules |
 | `seasons/*.json` | One file per storyline: a date window and daily beats per character |
 | `default-beats.json` | What each character is up to outside a season |
 | `events.json` | Shared news ("3 callers found Persephone today") |
@@ -91,7 +93,7 @@ Recorded calls use Twilio's two-channel recording (caller on one channel, charac
 
 Read-only JSON for a companion website, with CORS. No prompts, voices, caller data or spending.
 
-- `GET /api/characters` and `GET /api/characters/<id>`: id, name, kind, tagline and role (operator or character). Hidden characters are left out.
+- `GET /api/characters` and `GET /api/characters/<id>`: id, name, kind, tagline, callAbout (what to call them about) and role (operator or character). Hidden characters are left out.
 - `GET /api/availability`: `open`, `busy` or `closed`, who is answering right now, the current season and `LINE_PHONE_NUMBER`.
 
 Limit browsers to your site with `WEBSITE_ORIGINS`.
@@ -108,6 +110,7 @@ Limit browsers to your site with `WEBSITE_ORIGINS`.
 | `src/prompt.js` | The rules every character follows, and the tools |
 | `src/memory.js` | Caller memory, minutes used, monthly spend, shared news counters |
 | `src/production.js` | The owner's recorded calls |
+| `src/directory.js` | Who the operator can suggest: the directory, the daily menu, surprise picks |
 | `src/public-api.js` | The website API |
 | `src/brain/` | Claude, and a scripted brain for tests |
 

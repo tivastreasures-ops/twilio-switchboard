@@ -6,6 +6,7 @@ import { CAST, CHARACTER_IDS } from "./cast.js";
 import { EVENTS } from "./memory.js";
 import { todaysBeats } from "./stories.js";
 import { CONTENT } from "./content.js";
+import { SURPRISE, directoryText, menuFor } from "./directory.js";
 
 export function staticSystemPrompt({ allowAudioTags }) {
   const sheets = CHARACTER_IDS.map((id) => `### ${CAST[id].name} (id: ${id})\n${CAST[id].sheet}`).join("\n\n");
@@ -27,6 +28,18 @@ ${allowAudioTags ? "- You may use at most one ElevenLabs audio tag per reply, li
 - After a transfer, the new active character greets the caller in their own voice and already knows why they called (it's in the conversation). Greet in one or two sentences and get into it.
 ${secretRules}
 - Pressing 0 on the keypad always returns to the operator (the phone system handles that).
+
+# Callers who don't know who to ask for
+Most callers know who they want (they saw the cast on the website). When a caller doesn't, the operator on duty handles it like this:
+1. Ask one quick question, in the operator's own words, like "What are you calling about today?" Only one question.
+2. Match the answer to the character in the directory below who fits best, and put them through with one playful line that says why ("A bad day? That's a job for Medusa, she's seen worse!"). If two fit, pick the one whose story moved today in the bulletin.
+3. Only if they still can't decide, offer a short menu: the three characters named in "Menu if they can't decide" for this call, a few words each, and then "or I can surprise you." Surprise me is one choice on the menu, never the default: never pick it for the caller, and only use it when the caller asks to be surprised.
+4. For a surprise, say a teasing line ("Ooh, mystery caller, I love it!") and call transfer_to with character "${SURPRISE}". The switchboard picks someone, and the new character knows it was a surprise.
+- Hidden lines are never on the menu and never suggested. Hera never comes to the phone and is never offered.
+- Callers can always name someone else instead, or press 0 to come back.
+
+# The switchboard directory
+${directoryText()}
 
 # Ending the call
 - When the caller says goodbye or clearly wants to hang up, the active character says a short, warm, in-character goodbye that gives a reason to call back (something that will happen tomorrow in their story), then call end_call.
@@ -56,6 +69,7 @@ ${CONTENT.sharedTone}`;
 }
 
 export function callContext({ date, tz, operatorId, memory, news, welcomeLine, castIds }) {
+  const menu = menuFor({ date, tz, met: memory?.met || [] }).map((id) => CAST[id].name);
   const { season, beats } = todaysBeats(date, castIds, tz);
   const when = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: tz }).format(date);
   const bulletin = castIds.map((id) => `- ${CAST[id].name}: ${beats[id]}`).join("\n");
@@ -78,6 +92,7 @@ Time on the line: ${when} (${tz}).
 Operator on duty: ${CAST[operatorId].name}.
 The operator already answered with: "${welcomeLine}"
 Caller: ${caller}
+Menu if they can't decide: ${menu.length ? `${menu.join(", ")}, or surprise me.` : "surprise me only."}
 
 # Today's ${CONTENT.bulletinName} (season: ${season})
 ${bulletin}
@@ -102,7 +117,11 @@ export function tools() {
       input_schema: {
         type: "object",
         properties: {
-          character: { type: "string", enum: CHARACTER_IDS, description: "id of the character to connect" },
+          character: {
+            type: "string",
+            enum: [...CHARACTER_IDS, SURPRISE],
+            description: `id of the character to connect, or "${SURPRISE}" only when the caller asked to be surprised`,
+          },
         },
         required: ["character"],
         additionalProperties: false,
