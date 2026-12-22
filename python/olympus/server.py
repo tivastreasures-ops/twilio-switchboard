@@ -38,10 +38,11 @@ from starlette.responses import FileResponse, Response, StreamingResponse
 from starlette.websockets import WebSocket
 
 from .brain import make_brain
-from .cast import day_operator, operator_for
+from .cast import CAST, day_operator, operator_for
 from .config import load_config
 from .live import live_page
 from .memory import LineState
+from .owner import PAGE_HEADERS, OwnerAuth, cookie_header, dashboard_page, login_page, mask_number
 from .production import ProductionRecorder
 from .public_api import public_api
 from .session import CallSession
@@ -129,6 +130,7 @@ class App:
         self.wav = transfer_wav()
         self.production = overrides.get("production") or ProductionRecorder(cfg)
         self.api = public_api(cfg, self.line, self.now)
+        self.owner = OwnerAuth(cfg.owner_password_hash, cfg.session_secret, cfg.owner_session_days)
         self.tokens: dict = {}  # callSid -> {token, from, operatorId, welcome, record, exp}
         self.sessions: dict = {}  # callSid -> CallSession
         self.live_clients: set = set()  # asyncio.Queue per open /live/events stream
@@ -169,7 +171,7 @@ class App:
                 pass
 
     def _showcase_for(self, frm):
-        if not (self.cfg.showcase_key and frm in self.cfg.showcase_numbers):
+        if not ((self.cfg.showcase_key or self.owner.enabled) and frm in self.cfg.showcase_numbers):
             return None
 
         def show(event):
@@ -208,9 +210,88 @@ class App:
         return params, None
 
     def _is_admin(self, request: Request, query: dict) -> bool:
+        if self.owner.logged_in(request):
+            return True
         auth = re.match(r"^Bearer (.+)$", request.headers.get("authorization") or "")
         given = auth.group(1) if auth else (query.get("key") or [None])[0]
         return _same_secret(given, self.cfg.admin_key)
+
+    def _secure_cookie(self, request: Request) -> bool:
+        return self._base(request).startswith("https://")
+
+    @staticmethod
+    def _address(request: Request) -> str:
+        fwd = request.headers.get("x-real-ip") or (request.headers.get("x-forwarded-for") or "").split(",")[0].strip()
+        return fwd or (request.client.host if request.client else "unknown")
+
+    def _same_origin(self, request: Request) -> bool:
+        """A POST from the dashboard itself (blocks other sites' forms)."""
+        origin = request.headers.get("origin")
+        if not origin or origin == "null":
+            return origin is None
+        return origin.rstrip("/") == self._base(request).rstrip("/")
+
+    def owner_data(self) -> dict:
+        cfg, line, production = self.cfg, self.line, self.production
+        spend = line.month_spend()
+        budget = line.budget_minutes()
+        recordings = []
+        characters: dict = {}
+        for c in production.list():
+            rec = production.read_json(c["folder"], "recording.json") or {}
+            seconds = rec.get("durationSec")
+            if seconds is None and c.get("started") and c.get("ended"):
+                try:
+                    seconds = (datetime.fromisoformat(c["ended"].replace("Z", "+00:00")) - datetime.fromisoformat(c["started"].replace("Z", "+00:00"))).total_seconds()
+                except ValueError:
+                    seconds = None
+            names = [CAST[i]["name"] if i in CAST else i for i in (c.get("characters") or [])]
+            for n in names:
+                characters[n] = characters.get(n, 0) + 1
+            recordings.append(
+                {
+                    "folder": c["folder"],
+                    "started": c.get("started"),
+                    "ended": c.get("ended"),
+                    "status": c.get("status"),
+                    "reason": c.get("reason"),
+                    "characters": names,
+                    "durationSec": seconds,
+                    "files": sorted(c.get("files") or []),
+                }
+            )
+        days = sorted(line.usage.data.get("days", {}).items(), reverse=True)[:14]
+        callers = line.callers.data if cfg.memory_enabled else {}
+        owners = sorted(set(cfg.record_numbers) | set(cfg.unlimited_numbers))
+        return {
+            "line": {
+                "callsNow": len(line.active),
+                "closed": bool(line.spend_stopped()),
+                "phoneNumber": cfg.line_phone_number or None,
+            },
+            "spend": {
+                **spend,
+                "costPerMinuteUsd": cfg.cost_per_minute_usd,
+                "alertAtUsd": cfg.spend_alert_usd or None,
+                "hardStopAtUsd": cfg.spend_hard_stop_usd or None,
+                "minutesLeftUnderCap": max(0, math.floor(budget)) if math.isfinite(budget) else None,
+                "closedBySpendCap": line.spend_stopped(),
+                "closedByTwilioTrigger": bool(line.twilio_stop()),
+            },
+            "playtests": {"recordings": len(recordings), "characters": characters},
+            "recordings": recordings,
+            "days": [{"date": d, "minutes": v.get("line", 0), "callers": len(v.get("callers") or {})} for d, v in days],
+            "memory": {"callers": len(callers), "calls": sum(c.get("calls", 0) for c in callers.values())},
+            "settings": {
+                "maxCallMinutes": cfg.max_call_minutes,
+                "maxConcurrentCalls": cfg.max_concurrent_calls,
+                "keypressGate": cfg.keypress_gate,
+                "callerDailyMinutes": cfg.caller_daily_minutes,
+                "lineDailyMinutes": cfg.line_daily_minutes,
+                "ownerNumbers": [mask_number(n) for n in owners],
+                "recordingNotice": cfg.recording_notice,
+            },
+        }
 
     def _sweep_tokens(self):
         t = time.time() * 1000
@@ -256,6 +337,8 @@ class App:
             welcome = welcome_line(operator_id, returning)
             token = secrets.token_hex(16)
             record = production.should_record(frm)
+            if record and cfg.recording_notice:
+                welcome = f"{cfg.recording_notice} {welcome}"
             self.tokens[call_sid] = {
                 "token": token,
                 "from": frm,
@@ -291,6 +374,8 @@ class App:
             return Response(status_code=204, background=BackgroundTask(production.recording_status, p))
         if pathname.startswith("/api/"):
             return self.api(request, pathname)
+        if pathname in ("/owner", "/owner/", "/owner/login", "/owner/logout", "/owner/data"):
+            return await self.owner_route(request, method, pathname)
         if method == "POST" and pathname == "/usage-trigger":
             # Twilio usage trigger callback: real charges crossed the owner's
             # limit in the Twilio console. Close the line (owner exempt).
@@ -347,7 +432,8 @@ class App:
             kind = "audio/wav" if file.endswith(".wav") else "application/json" if file.endswith(".json") else "text/plain; charset=utf-8"
             return FileResponse(path, media_type=kind, headers={"Content-Disposition": f'attachment; filename="{folder}_{file}"'})
         if method == "GET" and pathname in ("/live", "/live/events"):
-            if not cfg.showcase_key or (query.get("key") or [None])[0] != cfg.showcase_key:
+            keyed = bool(cfg.showcase_key) and _same_secret((query.get("key") or [None])[0], cfg.showcase_key)
+            if not keyed and not self.owner.logged_in(request):
                 return _text("not found", 404)
             if pathname == "/live":
                 return _text(live_page(), media_type="text/html; charset=utf-8")
@@ -366,6 +452,38 @@ class App:
                     self.live_clients.discard(q)
 
             return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "Connection": "keep-alive"})
+        return _text("not found", 404)
+
+    async def owner_route(self, request: Request, method: str, pathname: str) -> Response:
+        owner = self.owner
+        if not owner.enabled:
+            return _text("not found", 404)
+        if pathname in ("/owner", "/owner/") and method == "GET":
+            page = dashboard_page() if owner.logged_in(request) else login_page()
+            return _text(page, media_type="text/html; charset=utf-8", headers=PAGE_HEADERS)
+        if pathname == "/owner/data" and method == "GET":
+            if not owner.logged_in(request):
+                return _json({"error": "login"}, 401, headers={"Cache-Control": "no-store"})
+            return _json(self.owner_data(), headers={"Cache-Control": "no-store"})
+        if pathname == "/owner/login" and method == "POST":
+            if not self._same_origin(request):
+                return _text("forbidden", 403)
+            try:
+                body = await self._read_body(request)
+            except _BodyTooLarge:
+                return _text("too large", 413)
+            password = dict(parse_qsl(body, keep_blank_values=True)).get("password", "")
+            result = owner.try_login(password, self._address(request))
+            if result != "ok":
+                msg = "Too many tries. Wait 15 minutes and try again." if result == "locked" else "Wrong password. Try again."
+                return _text(login_page(msg), status=429 if result == "locked" else 401, media_type="text/html; charset=utf-8", headers=PAGE_HEADERS)
+            headers = {**PAGE_HEADERS, "Location": "/owner", "Set-Cookie": cookie_header(owner.make_cookie_value(), owner.session_s, self._secure_cookie(request))}
+            return Response(status_code=303, headers=headers)
+        if pathname == "/owner/logout" and method == "POST":
+            if not self._same_origin(request):
+                return _text("forbidden", 403)
+            headers = {**PAGE_HEADERS, "Location": "/owner", "Set-Cookie": cookie_header("", 0, self._secure_cookie(request))}
+            return Response(status_code=303, headers=headers)
         return _text("not found", 404)
 
     # ---------- WebSocket ----------

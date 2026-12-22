@@ -83,6 +83,14 @@ def load_config() -> SimpleNamespace:
         line_phone_number=env("LINE_PHONE_NUMBER") or "",
         # Key for the owner's pages: /usage and /production. Empty = pages off.
         admin_key=env("ADMIN_KEY") or "",
+        # Owner dashboard at /owner: password hash (python -m olympus.owner_setup
+        # writes it), the secret that signs the login cookie, and how long a
+        # login lasts. Empty hash = dashboard off.
+        owner_password_hash=env("OWNER_PASSWORD_HASH") or "",
+        session_secret=env("SESSION_SECRET") or "",
+        owner_session_days=_num("OWNER_SESSION_DAYS", 30),
+        # Spoken first on recorded calls (California needs everyone's consent).
+        recording_notice=env("RECORDING_NOTICE") or "Heads up, this call is being recorded.",
         # Silence handling
         silence_nudge_seconds=_num("SILENCE_NUDGE_SECONDS", 12),
         silence_hangup_seconds=_num("SILENCE_HANGUP_SECONDS", 10),
@@ -104,6 +112,13 @@ def load_config() -> SimpleNamespace:
     if cfg.validate_twilio_signature and not cfg.twilio_auth_token and production:
         raise ValueError("VALIDATE_TWILIO_SIGNATURE needs TWILIO_AUTH_TOKEN")
     for n in [*cfg.record_numbers, *cfg.unlimited_numbers]:
+        if not re.fullmatch(r"\+[1-9]\d{6,14}", n):
+            raise ValueError(f"{n} must be an E.164 phone number like +15551234567")
+    if cfg.owner_password_hash and not cfg.session_secret:
+        if production:
+            raise ValueError("OWNER_PASSWORD_HASH needs SESSION_SECRET")
+        cfg.session_secret = "dev-only-session-secret"
+    for n in cfg.showcase_numbers:
         if not re.fullmatch(r"\+[1-9]\d{6,14}", n):
             raise ValueError(f"{n} must be an E.164 phone number like +15551234567")
     if cfg.record_numbers and cfg.validate_twilio_signature and not cfg.twilio_auth_token and production:

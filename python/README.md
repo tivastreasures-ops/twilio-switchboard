@@ -77,3 +77,35 @@ Then, in this order: add the CNAME `olympus` at the DNS host, run
 the Twilio number's "A call comes in" webhook to
 `POST https://olympus.toomanytabsopen.net/voice`. After a code or `.env`
 change: `pa website reload --domain olympus.toomanytabsopen.net`.
+
+## Owner dashboard, recording and live transcript (Python version)
+
+One bookmarkable address, `https://YOUR-HOST/owner`, with a password login.
+The password is stored only as a PBKDF2 hash; a login sets a signed,
+HttpOnly, SameSite=Strict, Secure cookie for `OWNER_SESSION_DAYS` (30).
+Changing the password signs every browser out. Five wrong tries from one
+address (20 in all) lock logins for 15 minutes. The same login opens
+`/usage`, `/production` (recordings, transcripts) and `/live`, so no key goes
+in an address. `ADMIN_KEY` and `SHOWCASE_KEY` still work for scripts.
+
+The dashboard shows the line's status, this month's estimated spending
+(callers and the owner's own calls apart), the owner's playtests, every
+recorded call with its length, characters, transcript (read in the page or
+download) and audio, usage by day, and the limits in use.
+
+Recorded calls (from `RECORD_NUMBERS` only) start with `RECORDING_NOTICE`
+(default "Heads up, this call is being recorded."), spoken before the
+operator's greeting.
+
+Set it up on the host, so nothing secret goes through a chat or into git:
+
+    cd python && python -m olympus.owner_setup                  # number + password
+    cd python && python -m olympus.owner_setup --password-only  # change the password
+
+It writes `RECORD_NUMBERS`, `UNLIMITED_NUMBERS`, `SHOWCASE_NUMBERS` (the
+owner's number) and `OWNER_PASSWORD_HASH`, and creates `SESSION_SECRET` and
+`ADMIN_KEY` if missing, keeping every other line of `.env`. Restart the site
+afterwards.
+
+New settings (Python version only): `OWNER_PASSWORD_HASH`, `SESSION_SECRET`,
+`OWNER_SESSION_DAYS`, `RECORDING_NOTICE`.
