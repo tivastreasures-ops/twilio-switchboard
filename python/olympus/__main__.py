@@ -1,5 +1,9 @@
 import asyncio
 
-from .server import _main
+from . import envfile
+
+envfile.load()
+
+from .server import _main  # noqa: E402  (settings must be loaded first)
 
 asyncio.run(_main())

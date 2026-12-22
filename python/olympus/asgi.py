@@ -5,7 +5,11 @@
 (PythonAnywhere's ASGI websites use uvicorn with --uds ${DOMAIN_SOCKET}.)
 Run one worker only: calls, caps and tokens live in this one process."""
 
-from .server import build_app
+from . import envfile
+
+envfile.load()
+
+from .server import build_app  # noqa: E402  (settings must be loaded first)
 
 _app = build_app()
 
