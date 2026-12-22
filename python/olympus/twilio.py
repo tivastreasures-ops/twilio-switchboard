@@ -37,7 +37,13 @@ def welcome_line(operator_id: str, returning: bool) -> str:
     return line.replace("{name}", c["name"])
 
 
-HINTS = ",".join([*(CAST[id]["name"] for id in CHARACTER_IDS), *CONTENT["secrets"]["speechHints"]])
+HINTS = ",".join(
+    [
+        *(CAST[id]["name"] for id in CHARACTER_IDS),
+        *(n for id in CHARACTER_IDS for n in (CAST[id].get("nicknames") or [])[:1]),
+        *CONTENT["secrets"]["speechHints"],
+    ]
+)
 
 
 def connect_twiml(ws_url, action_url, operator_id, welcome, call_token, recording_callback_url=None) -> str:

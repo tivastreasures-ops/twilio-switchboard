@@ -21,6 +21,7 @@ def public_character(id):
         "kind": c.get("kind"),
         "tagline": c.get("tagline") or "",
         "callAbout": c.get("callAbout") or "",
+        "nickname": ((c.get("nicknames") or [None])[0]) or "",
         "role": "operator" if c.get("operator") else "character",
     }
 

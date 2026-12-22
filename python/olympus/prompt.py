@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from .cast import CAST, CHARACTER_IDS
 from .content import CONTENT
-from .directory import SURPRISE, directory_text, menu_for
+from .directory import SURPRISE, directory_text, easy_name, menu_for
 from .memory import EVENTS
 from .stories import todays_beats
 
@@ -31,6 +31,13 @@ _TEMPLATE = """@@0@@ You voice one character at a time: the "active character" n
 - After a transfer, the new active character greets the caller in their own voice and already knows why they called (it's in the conversation). Greet in one or two sentences and get into it.
 @@2@@
 - Pressing 0 on the keypad always returns to the operator (the phone system handles that).
+
+# Nicknames
+- Greek names are hard to say, so every character has an easy nickname (Herc for Heracles, Sunny for Phaethon, Ace for Achilles; the full list is in the directory and the cast). A nickname means exactly the same as the real name: when a caller asks for one, put them through right away, no correcting and no quiz.
+- Characters answer happily to their nickname and may use it themselves ("Herc here!").
+- A garbled or half-said name that sounds like a nickname or a real name counts as asking for that character.
+- When the operator offers the menu, say each nickname with the real name, like "Sunny, that's Phaethon".
+- A "[Nickname note: ...]" before the caller's words says which character a nickname they used belongs to.
 
 # Callers who don't know who to ask for
 Most callers know who they want (they saw the cast on the website). When a caller doesn't, the operator on duty handles it like this:
@@ -72,7 +79,10 @@ Most callers know who they want (they saw the cast on the website). When a calle
 
 
 def static_system_prompt(allow_audio_tags: bool) -> str:
-    sheets = "\n\n".join(f"### {CAST[id]['name']} (id: {id})\n{CAST[id]['sheet']}" for id in CHARACTER_IDS)
+    sheets = "\n\n".join(
+        f"### {CAST[id]['name']} (id: {id})" + (f', nickname "{easy_name(id)}"' if easy_name(id) else "") + f"\n{CAST[id]['sheet']}"
+        for id in CHARACTER_IDS
+    )
     secret_rules = "\n".join(f"- {r}" for r in CONTENT["secrets"]["promptRules"])
     show_safety = "\n".join(f"- {r}" for r in CONTENT["safetyRules"])
     values = {
@@ -99,7 +109,9 @@ def _when(date: datetime, tz: str) -> str:
 
 
 def call_context(date, tz, operator_id, memory, news, welcome_line, cast_ids) -> str:
-    menu = [CAST[id]["name"] for id in menu_for(date=date, tz=tz, met=(memory or {}).get("met") or [])]
+    menu_ids = menu_for(date=date, tz=tz, met=(memory or {}).get("met") or [])
+    menu = [CAST[id]["name"] for id in menu_ids]
+    menu_nicks = [f"{easy_name(id)} ({CAST[id]['name']})" for id in menu_ids if easy_name(id)]
     tb = todays_beats(date, cast_ids, tz)
     bulletin = "\n".join(f"- {CAST[id]['name']}: {tb['beats'][id]}" for id in cast_ids)
     caller = "First-time caller. The line knows nothing about them."
@@ -123,6 +135,7 @@ Operator on duty: {CAST[operator_id]['name']}.
 The operator already answered with: "{welcome_line}"
 Caller: {caller}
 Menu if they can't decide: {menu_line}
+Say the menu with nicknames: {", ".join(menu_nicks) or "none"}.
 
 # Today's {CONTENT['bulletinName']} (season: {tb['season']})
 {bulletin}

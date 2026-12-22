@@ -82,6 +82,8 @@ def validate(c: dict) -> None:
                 problems.append(f"character {id} needs {k}")
         if not isinstance(ch.get("aka"), list) or not ch.get("aka"):
             problems.append(f"character {id} needs aka (names callers might say)")
+        if "nicknames" in ch and (not isinstance(ch["nicknames"], list) or any(not isinstance(n, str) or not n.strip() for n in ch["nicknames"])):
+            problems.append(f"character {id}: nicknames must be a list of names, the easy one to say first")
         if "callAbout" in ch and not isinstance(ch["callAbout"], str):
             problems.append(f"character {id}: callAbout must be text")
         if "topics" in ch and (not isinstance(ch["topics"], list) or any(not isinstance(t, str) or not t for t in ch["topics"])):

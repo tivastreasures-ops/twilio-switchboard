@@ -11,7 +11,7 @@ import traceback
 
 from .cast import CAST, DEFAULT_VOICE
 from .content import CONTENT
-from .directory import SURPRISE, surprise_pick
+from .directory import SURPRISE, nickname_notes, surprise_pick
 from .prompt import active_note, call_context, static_system_prompt, tools, valid_tool_input
 from .speech import SpeechFilter, estimate_speech_ms
 from .util import now_ms, to_json
@@ -187,7 +187,7 @@ class CallSession:
         self.emit({"speaker": "Caller", "text": text})
         if self.ending:
             return  # goodbye is already playing
-        notes = []
+        notes = nickname_notes(text, self.active)
         for secret in SPOKEN:
             if not secret["re"].search(text):
                 continue

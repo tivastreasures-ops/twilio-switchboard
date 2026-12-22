@@ -9,7 +9,7 @@ import re
 
 from ..cast import CAST, CHARACTER_IDS, day_operator
 from ..content import CONTENT
-from ..directory import SURPRISE, directory_ids
+from ..directory import SURPRISE, directory_ids, find_named
 
 
 def _texts(m) -> list[str]:
@@ -95,6 +95,8 @@ class MockBrain:
 
         just_transferred = re.match(r"^\[(transferred|connected)", text) is not None
         target = next((cid for cid in CHARACTER_IDS if cid != me and any(a in text for a in CAST[cid]["aka"]) and not just_transferred), None)
+        if not target and not just_transferred:
+            target = next((cid for cid, _ in find_named(text) if cid != me), None)
         is_operator = bool(CAST[me].get("operator"))
         topic_match = (
             next((cid for cid in directory_ids() if any(t.lower() in text for t in (CAST[cid].get("topics") or []))), None)
