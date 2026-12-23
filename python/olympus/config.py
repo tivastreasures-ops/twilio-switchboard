@@ -92,8 +92,10 @@ def load_config() -> SimpleNamespace:
         # Spoken first on recorded calls (California needs everyone's consent).
         recording_notice=env("RECORDING_NOTICE") or "Heads up, this call is being recorded.",
         # Silence handling
-        silence_nudge_seconds=_num("SILENCE_NUDGE_SECONDS", 12),
-        silence_hangup_seconds=_num("SILENCE_HANGUP_SECONDS", 10),
+        # Quiet time after a character finishes before "are you still there?",
+        # then before the goodbye. Generous, so callers have time to think.
+        silence_nudge_seconds=_num("SILENCE_NUDGE_SECONDS", 20),
+        silence_hangup_seconds=_num("SILENCE_HANGUP_SECONDS", 15),
         # Live on-screen transcript for filming the demo video.
         showcase_numbers=_list("SHOWCASE_NUMBERS"),
         showcase_key=env("SHOWCASE_KEY") or "",

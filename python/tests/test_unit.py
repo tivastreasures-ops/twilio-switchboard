@@ -100,3 +100,22 @@ def test_transfer_sound_is_a_valid_8_khz_mono_wav():
     assert struct.unpack_from("<I", w, 24)[0] == 8000
     assert struct.unpack_from("<H", w, 22)[0] == 1
     assert struct.unpack_from("<I", w, 40)[0] == len(w) - 44
+
+
+def test_callers_get_time_to_answer_before_are_you_there():
+    import os
+
+    from olympus.config import load_config
+    from olympus.speech import estimate_speech_ms
+
+    saved = {k: os.environ.pop(k, None) for k in ("SILENCE_NUDGE_SECONDS", "SILENCE_HANGUP_SECONDS")}
+    try:
+        cfg = load_config()
+    finally:
+        for k, v in saved.items():
+            if v is not None:
+                os.environ[k] = v
+    assert cfg.silence_nudge_seconds == 20, "20 quiet seconds before the check-in"
+    assert cfg.silence_hangup_seconds == 15, "15 more before the goodbye"
+    greeting = "Olympus Switchboard, Hermes speaking! Quick heads up, everyone on this line is an AI. Who can I put you through to? Nicknames work too, like Herc, Ace or Sunny."
+    assert estimate_speech_ms(greeting) >= len(greeting) / 12 * 1000 + 1500 - 1

@@ -47,6 +47,8 @@ class SpeechFilter:
 
 
 def estimate_speech_ms(text: str) -> int:
-    """Rough time the voice needs to say a line: about 14 characters a second,
-    plus a short pause."""
-    return js_round(len(str(text)) / 14 * 1000) + 600
+    """Rough time the voice needs to say a line on the phone: about 12
+    characters a second, plus 1.5 seconds for the phone line's delay. Kept on
+    the slow side, so the silence clock starts only after the caller has
+    really heard the whole line."""
+    return js_round(len(str(text)) / 12 * 1000) + 1500
