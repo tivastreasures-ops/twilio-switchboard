@@ -20,8 +20,10 @@ def owner_settings(**extra):
     return dict(owner_password_hash=HASH, session_secret="test-session-secret", record_numbers=[OWNER], showcase_numbers=[OWNER], **extra)
 
 
-async def login(app, password=PASSWORD, origin=None):
-    headers = {"origin": origin} if origin else {}
+async def login(app, password=PASSWORD, origin=None, headers=None):
+    headers = dict(headers or {})
+    if origin:
+        headers["origin"] = origin
     async with httpx.AsyncClient() as client:
         r = await client.post(app.cfg.public_base_url + "/owner/login", data={"password": password}, headers=headers, follow_redirects=False)
     return r
@@ -169,3 +171,22 @@ def test_setup_writes_number_and_hash_keeps_everything_else(tmp_path, capsys):
     text2 = env.read_text()
     assert "RECORD_NUMBERS=+13105551234" in text2
     assert check_password("another-password", re.search(r"OWNER_PASSWORD_HASH=(\S+)", text2).group(1))
+
+
+async def test_a_real_browser_form_post_logs_in_even_with_origin_null():
+    """Chrome sends "Origin: null" on a form post from a page with a strict
+    referrer policy; Sec-Fetch-Site says it came from the dashboard itself."""
+    async with app_running(**owner_settings()) as app:
+        r = await get(app, "/owner")
+        assert r.headers["referrer-policy"] == "same-origin"
+        ok = await login(app, headers={"origin": "null", "sec-fetch-site": "same-origin", "sec-fetch-mode": "navigate"})
+        assert ok.status_code == 303 and cookie_from(ok)
+        typed = await login(app, headers={"sec-fetch-site": "none"})
+        assert typed.status_code == 303
+        assert (await login(app, headers={"origin": "https://evil.example", "sec-fetch-site": "cross-site"})).status_code == 403
+        assert (await login(app, headers={"sec-fetch-site": "same-site"})).status_code == 403
+        assert (await login(app, headers={"origin": "null"})).status_code == 403
+        jar = {"cookie": f"{COOKIE}={cookie_from(ok)}", "origin": "null", "sec-fetch-site": "same-origin"}
+        async with httpx.AsyncClient() as client:
+            out = await client.post(app.cfg.public_base_url + "/owner/logout", headers=jar, follow_redirects=False)
+        assert out.status_code == 303

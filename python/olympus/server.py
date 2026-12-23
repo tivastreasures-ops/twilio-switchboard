@@ -225,11 +225,16 @@ class App:
         return fwd or (request.client.host if request.client else "unknown")
 
     def _same_origin(self, request: Request) -> bool:
-        """A POST from the dashboard itself (blocks other sites' forms)."""
+        """A POST from the dashboard itself (blocks other sites' forms).
+        Browsers say where a form came from in Sec-Fetch-Site; some send
+        "Origin: null" on a form post, so that header alone can't decide."""
+        site = (request.headers.get("sec-fetch-site") or "").lower()
+        if site:
+            return site in ("same-origin", "none")
         origin = request.headers.get("origin")
-        if not origin or origin == "null":
-            return origin is None
-        return origin.rstrip("/") == self._base(request).rstrip("/")
+        if origin is None:
+            return True
+        return origin != "null" and origin.rstrip("/") == self._base(request).rstrip("/")
 
     def owner_data(self) -> dict:
         cfg, line, production = self.cfg, self.line, self.production
